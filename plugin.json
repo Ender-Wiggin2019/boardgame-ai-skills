@@ -1,0 +1,21 @@
+{
+  "name": "boardgame-ai-skills",
+  "displayName": "Board Game AI Skills",
+  "version": "0.1.0",
+  "description": "An extensible skill suite for designing, scoping, training, evaluating, and deploying AI agents for tabletop and board games across the full complexity spectrum.",
+  "author": {
+    "name": "Ender-Wiggin2019",
+    "url": "https://github.com/Ender-Wiggin2019"
+  },
+  "homepage": "https://github.com/Ender-Wiggin2019/boardgame-ai-skills",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ender-Wiggin2019/boardgame-ai-skills.git"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Assess feasibility, hardware budget, and engine integration for training an AI for my board game",
+    "Choose the best training paradigm (Alpha-Beta, KataGo, AlphaZero, PPO, CFR, or search+GBDT) for a 4-player Eurogame",
+    "Build an M0-M4 training roadmap and diagnose why my self-play AI has plateaued"
+  ]
+}

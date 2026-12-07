@@ -1,0 +1,29 @@
+{
+  "name": "boardgame-ai-skills-marketplace",
+  "owner": {
+    "name": "Ender-Wiggin2019",
+    "url": "https://github.com/Ender-Wiggin2019"
+  },
+  "metadata": {
+    "description": "Methodology skill suite for engineering and training tabletop and board game AI systems.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "boardgame-ai-skills",
+      "source": "./",
+      "description": "Two composable skills: boardgame-ai-architect (infrastructure, hardware probing, engine integration, stack selection) and boardgame-ai-trainer (training recipes, M0-M4 roadmap, statistical evaluation, plateau diagnostics).",
+      "version": "0.1.0",
+      "category": "ai-engineering",
+      "keywords": [
+        "boardgame-ai",
+        "reinforcement-learning",
+        "mcts",
+        "katago",
+        "alphazero",
+        "ppo",
+        "cfr"
+      ]
+    }
+  ]
+}

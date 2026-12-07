@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Board Game AI Blueprint",
+  "description": "Structured handoff artifact produced by boardgame-ai-architect and consumed by boardgame-ai-trainer.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "game_profile",
+    "hardware_profile",
+    "data_profile",
+    "architecture_decision"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "game_profile": {
+      "type": "object",
+      "required": [
+        "name",
+        "player_count",
+        "information_model",
+        "stochasticity",
+        "branching_factor",
+        "episode_length",
+        "content_pool_size",
+        "topology"
+      ],
+      "properties": {
+        "name": { "type": "string" },
+        "player_count": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "information_model": {
+          "type": "string",
+          "enum": ["perfect", "mild_hidden", "heavy_hidden", "bluffing_critical", "cooperative_hidden"]
+        },
+        "stochasticity": {
+          "type": "string",
+          "enum": ["deterministic", "low", "moderate", "high"]
+        },
+        "branching_factor": {
+          "type": "string",
+          "enum": ["tiny", "small", "medium", "large", "combinatorial"]
+        },
+        "episode_length": {
+          "type": "string",
+          "enum": ["short", "medium", "long", "multi_phase_long"]
+        },
+        "content_pool_size": {
+          "type": "string",
+          "enum": ["none", "small", "medium", "massive"]
+        },
+        "topology": {
+          "type": "string",
+          "enum": ["grid", "graph", "entity_set", "tabular_resource", "hybrid"]
+        },
+        "target_strength": {
+          "type": "string",
+          "enum": ["casual_bot", "strong_club", "expert_competitive", "superhuman"]
+        },
+        "deployment_target": {
+          "type": "string",
+          "enum": ["browser_wasm", "cpu_local", "gpu_server", "research_offline"]
+        },
+        "decision_latency_ms": { "type": "number", "minimum": 1 }
+      }
+    },
+    "hardware_profile": {
+      "type": "object",
+      "required": ["compute_tier"],
+      "properties": {
+        "compute_tier": {
+          "type": "string",
+          "enum": ["T1_CPU_ONLY", "T2_CONSUMER_GPU_OR_MPS", "T3_WORKSTATION_GPU", "T4_MULTI_GPU_CLUSTER"]
+        },
+        "os": { "type": "string" },
+        "cpu_cores": { "type": "integer" },
+        "ram_gb": { "type": "number" },
+        "gpu_name": { "type": "string" },
+        "vram_gb": { "type": "number" },
+        "disk_free_gb": { "type": "number" }
+      }
+    },
+    "data_profile": {
+      "type": "object",
+      "required": ["human_replays", "existing_engine"],
+      "properties": {
+        "human_replays": {
+          "type": "string",
+          "enum": ["none", "small_hundreds", "medium_thousands", "large_tens_of_thousands"]
+        },
+        "replay_quality_verified": { "type": "boolean" },
+        "existing_engine": {
+          "type": "string",
+          "enum": ["headless_compiled", "headless_script", "compiled_game_binary", "none_rules_only", "ui_only"]
+        },
+        "has_live_opponent_stats": { "type": "boolean" }
+      }
+    },
+    "architecture_decision": {
+      "type": "object",
+      "required": [
+        "complexity_tier",
+        "archetype_reference",
+        "engine_integration_pattern",
+        "primary_methodology",
+        "ceiling_methodology",
+        "cold_start_strategy"
+      ],
+      "properties": {
+        "complexity_tier": {
+          "type": "string",
+          "enum": ["T0", "T1", "T2A", "T2B", "T3A", "T3B", "T4A", "T4B"]
+        },
+        "archetype_reference": { "type": "string" },
+        "engine_integration_pattern": { "type": "string" },
+        "primary_methodology": { "type": "string" },
+        "ceiling_methodology": { "type": "string" },
+        "cold_start_strategy": { "type": "string" },
+        "model_family": { "type": "string" },
+        "search_strategy": { "type": "string" },
+        "max_param_budget": { "type": "string" },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}
