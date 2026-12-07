@@ -296,7 +296,7 @@ def build_skill_motif() -> str:
 def build_svg() -> str:
     card_specs = [
         (556, "01", "TABLETOP"),
-        (794, "02", "RL & SEARCH"),
+        (794, "02", "RL &amp; SEARCH"),
         (1032, "03", "AGENT SKILL"),
     ]
 
