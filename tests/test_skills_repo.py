@@ -45,6 +45,10 @@ class TestManifestsAndLinks(unittest.TestCase):
         unknown = set(plug.keys()) - allowed_plugin_fields
         self.assertEqual(unknown, set(), f"Unknown Antigravity plugin.json fields: {unknown}")
         self.assertTrue((ROOT / plug["logo"]).exists(), "plugin.json logo asset missing")
+        banner = ROOT / "assets" / "banner.svg"
+        self.assertTrue(banner.exists(), "README banner SVG missing")
+        import xml.etree.ElementTree as ET
+        ET.parse(banner)
 
     def test_skills_frontmatter_and_self_contained_links(self) -> None:
         skill_dirs = sorted(p for p in SKILLS_DIR.iterdir() if p.is_dir())

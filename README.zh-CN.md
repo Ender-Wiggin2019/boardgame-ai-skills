@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="Board Game AI Skills — 桌游、强化学习与 Agent Skill 族" width="100%" />
+</p>
+
 # Board Game AI Skills（通用桌游 AI 训练 Skill 族）
 
 [English](README.md) | 简体中文
