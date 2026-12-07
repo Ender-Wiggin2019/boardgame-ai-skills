@@ -34,7 +34,9 @@ Follow progressive disclosure—read **only** the 1–2 archetype files that mat
 - **T4A Heavy Multi-Player Euros** (Economic network builders, card-and-tile engine builders, multi-resource Euros): [heavy-euro-hybrid-rl.md](./references/archetypes/heavy-euro-hybrid-rl.md)
 - **T4B Massive-Content TCGs, Roguelike Deck-Builders & Auto-Battlers**: [massive-content-ppo-ctde.md](./references/archetypes/massive-content-ppo-ctde.md)
 
-Always keep the cross-game guardrails from [engineering-invariants.md](./references/engineering-invariants.md) active regardless of archetype.
+Cross-cutting reference guides:
+- Always keep the cross-game guardrails from [engineering-invariants.md](./references/engineering-invariants.md) active regardless of archetype.
+- For **any card-driven game** (deck-builders, card-engine Eurogames, multi-player auto-battlers, TCGs, or combinatorial card play—or whenever the blueprint lists `references/card-driven-training.md`), also read [card-driven-training.md](./references/card-driven-training.md) for entity-set candidate scoring, draw-luck variance control (CTDE + CRN), and two-timescale credit assignment.
 
 ### Step 3: Build & Gate the M0–M4 Training Roadmap
 

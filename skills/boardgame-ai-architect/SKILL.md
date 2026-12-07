@@ -63,7 +63,8 @@ If the user plans to rent cloud GPUs instead of training locally, record both lo
 ### Step 4: Select the Complexity Tier & Technical Stack
 
 1. Read [selection-matrix.md](./references/selection-matrix.md) to match the game's complexity tier (`T0` through `T4B`) with hardware and data availability.
-2. Run the deterministic stack recommender to cross-check your architectural selection and generate a structured draft blueprint:
+2. If the game has a non-trivial unique card/tile pool (`content_pool_size != none`) or dynamic card hands/drafts, also read [card-driven-architecture.md](./references/card-driven-architecture.md) to apply the 4-part card representation contract, precomputed public consequences, unified prompt enumeration, and the 4-quadrant card-game paradigm split.
+3. Run the deterministic stack recommender to cross-check your architectural selection and generate a structured draft blueprint:
 
 ```bash
 python3 ./scripts/recommend_stack.py \

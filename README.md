@@ -27,6 +27,7 @@ All guidance is distilled into **abstract, reusable engineering methodology**—
 - **T3A / T3B — Imperfect-Info & Combinatorial Card Games**: **MCCFR / DeepCFR / ReBeL** for bluffing-critical games (Poker, Liar's Dice); **OBL / Other-Play + SPARTA** for cooperative hidden-info games (Hanabi); **DMC** or **Large-SL + Oracle/CTDE + PPO** for combinatorial/multi-player card games.
 - **T4A — Heavy Multi-Player Modern Eurogames**: Zero-GPU Domain Lookahead + **GBDT / Tiny-MLP**; **Hierarchical Action Proposer + Same-Seed CRN-GRPO/PPO**; Pure-Zero **IS-MCTS + Playout Cap** (MLP → Entity/Graph Transformer); League Hybrid RL + Distilled Microsecond Opponent Net.
 - **T4B — Massive-Content TCGs, Roguelike Deck-Builders & Auto-Battlers**: Presentation-stripped headless host or **Declarative Orthogonal Card IR**; **Entity-Set Transformer + Dynamic Candidate Scoring**; **Async Segmented PPO + Dual-Chain GAE + CTDE**; **Reality-Calibrated Opponent Libraries**; Ensemble Distillation & Selective Decision-Time Search.
+- **Cross-Cutting — Card-Driven Games Methodology** (`card-driven-architecture.md` & `card-driven-training.md`): Universal 4-part card tokenization (`CardID + StaticAttrs + DynamicContext [+ RuleText_Emb]`), engine-precomputed public consequences, dynamic candidate scoring, 3-lever draw-luck variance control (leakage probe + CTDE + same-seed CRN), and two-timescale credit assignment (drafting vs tactical play).
 
 ---
 
@@ -94,6 +95,7 @@ boardgame-ai-skills/
     │   │   └── recommend_stack.py           # Deterministic stack recommender & blueprint generator
     │   └── references/
     │       ├── selection-matrix.md
+    │       ├── card-driven-architecture.md  # Universal card-pool representation & 4-quadrant split
     │       ├── engine-integration.md
     │       ├── hardware-sizing.md
     │       └── data-and-boundaries.md
@@ -106,6 +108,7 @@ boardgame-ai-skills/
         └── references/
             ├── roadmap-milestones.md
             ├── engineering-invariants.md
+            ├── card-driven-training.md      # Cross-cutting card-game training, CRN/CTDE & 2-timescale guide
             ├── evaluation-and-diagnostics.md
             ├── deployment-and-distillation.md
             └── archetypes/

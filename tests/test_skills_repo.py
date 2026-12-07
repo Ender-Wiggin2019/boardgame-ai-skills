@@ -204,6 +204,11 @@ class TestScripts(unittest.TestCase):
             self.assertIn(expected_kw, dec["primary_methodology"], f"Missing {expected_kw} for {cli_args}")
             ref_path = SKILLS_DIR / "boardgame-ai-trainer" / dec["archetype_reference"]
             self.assertTrue(ref_path.exists(), f"Missing archetype ref: {ref_path}")
+            for supp in dec.get("supplementary_references", []):
+                supp_path = SKILLS_DIR / "boardgame-ai-trainer" / supp
+                self.assertTrue(supp_path.exists(), f"Missing supplementary ref: {supp_path}")
+            if bp["game_profile"]["content_pool_size"] != "none":
+                self.assertIn("references/card-driven-training.md", dec.get("supplementary_references", []))
 
     def test_eval_power_all_subcommands(self) -> None:
         script = SKILLS_DIR / "boardgame-ai-trainer" / "scripts" / "eval_power.py"

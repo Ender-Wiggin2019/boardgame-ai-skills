@@ -370,9 +370,14 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
             "cap network to <=3M params, and maximize CPU simulation workers."
         )
 
+    supplementary_refs: List[str] = []
+    if game["content_pool_size"] != "none" or topology == "entity_set":
+        supplementary_refs.append("references/card-driven-training.md")
+
     decision = {
         "complexity_tier": tier,
         "archetype_reference": archetype_ref,
+        "supplementary_references": supplementary_refs,
         "engine_integration_pattern": engine_pattern,
         "primary_methodology": primary,
         "ceiling_methodology": ceiling,
@@ -410,6 +415,11 @@ def format_markdown(bp: Dict[str, Any]) -> str:
         "## Recommended Technical Stack",
         f"- **Complexity Tier**: `{a['complexity_tier']}`",
         f"- **Trainer Archetype Recipe**: `{a['archetype_reference']}`",
+        *(
+            [f"- **Supplementary Guides**: {', '.join(f'`{r}`' for r in a['supplementary_references'])}"]
+            if a.get("supplementary_references")
+            else []
+        ),
         f"- **Engine Integration**: {a['engine_integration_pattern']}",
         f"- **Primary Methodology**: {a['primary_methodology']}",
         f"- **Ceiling Methodology**: {a['ceiling_methodology']}",

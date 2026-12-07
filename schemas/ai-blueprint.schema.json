@@ -113,6 +113,10 @@
           "enum": ["T0", "T1", "T2A", "T2B", "T3A", "T3B", "T4A", "T4B"]
         },
         "archetype_reference": { "type": "string" },
+        "supplementary_references": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "engine_integration_pattern": { "type": "string" },
         "primary_methodology": { "type": "string" },
         "ceiling_methodology": { "type": "string" },
