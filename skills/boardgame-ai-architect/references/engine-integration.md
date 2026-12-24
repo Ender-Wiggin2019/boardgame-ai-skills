@@ -29,26 +29,32 @@ Whichever pattern (A–D) you select, the headless engine interface must expose 
    - Never split main actions into neural policy and sub-prompts into separate uncoordinated heuristics unless intentionally scoped—mismatched prompt policies between search and live play cause silent strength collapse.
 3. **Zero-Closure Pure-Data State & Mid-Resolution `clone()` / `fork()`**:
    - Essential for MCTS, lookahead search, and counterfactual action evaluation—including mid-turn pending prompt stacks (`continuations`).
-4. **Viewer-Safe Projection & Determinization (`public_view(seat)`, `determinize(seat, rng_seed)`)**:
+4. **Viewer-Safe Projection, Pre-Deal Views & Determinization (`public_view(seat)`, `pre_deal_view()`, `determinize(seat, rng_seed)`)**:
    - `public_view` strips all opponent private hands, hidden deck orders, and future RNG draws (e.g., emit draw pile as an unordered multiset/sorted by card ID).
+   - For games that are **deterministic within a round and random only at round refill/deal boundaries**, expose a canonical **`pre_deal_view()`** representing the scored state *immediately before* the next stochastic refill (holding only public remaining-pool counts, never the dealt outcome). This lets tree search stop cleanly at chance boundaries without peeking at hidden order.
    - `determinize` resamples hidden zones consistent with public facts and viewer memory without mutating visible state.
 5. **Batched Vectorized Stepping (GIL-Free / Process-Batched)**:
-   - For compiled cores (Rust/C++), expose a thin PyO3 / nanobind / CFFI batch API that releases the Python GIL.
+   - For compiled cores (Rust/C++), expose a thin PyO3 / nanobind / CFFI batch API that releases the Python GIL—or for tiny models (<1M params), embed the neural forward pass directly inside Rust/C++ so self-play never crosses the Python FFI boundary per move.
    - For Node/C# hosts, run batched persistent stdio/socket binary or compact JSONL protocols with `auto_reset=true` to amortize IPC overhead.
-6. **Version & Feature Layout Fingerprinting**:
+6. **Version, Layout Fingerprinting & Per-Load Parity Files**:
    - Embed a SHA-256 fingerprint of rules version + card catalog + observation/action schema in every exported replay, dataset, and model checkpoint. Reject mismatched model/runtime pairs immediately.
+   - Ship a compact **parity sidecar file** (reference PyTorch outputs over a fixed corpus of ~32–128 states) alongside every checkpoint and assert exact agreement on **every runtime load** (Rust, WASM, Python).
 
 ---
 
 ## 3. Parity Verification Gate (Non-Negotiable Before Training)
 
-If you port an engine to Rust/C++ (Pattern B) or build a declarative/custom simulator (Pattern D), pass **all three** parity checks before launching large-scale runs:
+If you port an engine to Rust/C++ (Pattern B) or build a declarative/custom simulator (Pattern D), pass **all four** parity checks before launching large-scale runs:
 
-1. **Rulebook & Scenario Regression Suite**: Deterministic unit/scenario fixtures covering every tricky interaction, continuous rule layer, tie-breaker, and endgame trigger.
+1. **Committed Conformance Vectors & Requirement Traceability**:
+   - Commit deterministic full-game conformance vectors (recorded from an independent reference engine or rulebook edge-case fixtures) directly into the repo so CI runs offline with zero external runtime dependencies.
+   - When maintaining dual engines (e.g., TS + Rust), enforce build-time traceability so every new rule requirement must be explicitly adopted or exempted in the fast engine before CI passes.
 2. **Random + Strong-Policy Differential Fuzzing**:
-   - Compare legal action sets and post-step state hashes across **5,000–10,000+ random states**.
+   - Run an automated cross-checker that plays 5,000–100,000 invented games through both engines simultaneously and halts at the **first disagreement** in legal moves, observation vector, or terminal score.
    - **Critical caveat**: Agreement on random play *overstates* agreement on expert play. Once an initial policy reaches mid-strength, re-run differential parity checks on **strong-policy trajectories** (where rare combos and endgame edge cases cluster).
-3. **Real-Game Replay Verification**:
+3. **Mutation Testing of Parity & Invariant Tests**:
+   - Never trust a passing parity or boundary-isolation test until you have verified that **deliberately mutating a rule or leaking a hidden field on a scratch copy turns the named test red**.
+4. **Real-Game Replay Verification**:
    - Replay external/production human games step-by-step through the headless engine and verify >=99.9% exact state and terminal score parity (audit every discrepancy to confirm whether it is a genuine bug or an innocuous ordering difference).
 
 ---

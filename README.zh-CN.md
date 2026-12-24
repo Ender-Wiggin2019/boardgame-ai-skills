@@ -27,7 +27,7 @@
 - **T1 — 中大型完全信息经典棋类**：
   - 战术密集型（国际象棋、象棋、将棋）：Alpha-Beta + **NNUE**。
   - 空间/大分支型（围棋、Hex 等）：**KataGo 范式**（Global Pooling、Playout Cap Randomization、归属/分差辅助头、策略目标剪枝）与 **Gumbel AlphaZero**。
-- **T2A / T2B — 轻中度现代德式**（Azul、Splendor、Cascadia、车票之旅、卡坦岛）：Expectimax/MCTS + **CMA-ES**（零 GPU 极速路线）、带 Playout Cap 的轻量 AlphaZero/Gumbel，或矢量环境 **Maskable PPO**。
+- **T2A / T2B — 轻中度现代德式**（Azul、Splendor、Cascadia、车票之旅、卡坦岛）：Expectimax/MCTS + **CMA-ES**（零 GPU）、**纯 CPU 紧凑型 AlphaZero**（编译型前向推理 + 无归一化残差 MLP + 发牌前边界截断 + 精确评估 Memo + 保守型精确残局证明与跨边界两阶段精炼）、带 Playout Cap 与仅训练期辅助头的 GPU AlphaZero/Gumbel，或矢量环境 **Maskable PPO**。
 - **T3A / T3B — 非完全信息均衡与组合牌类**：强唬牌/均衡类采用 **MCCFR / DeepCFR / ReBeL**（规避天真确定化 MCTS 的策略融合缺陷）；纯合作推理类采用 **OBL / Other-Play + SPARTA**；海量组合出牌采用 **DMC（深度蒙特卡洛）** 或 **大规模 SL + 特权/先知辅助 + PPO**。
 - **T4A — 重度多人现代德式**：零 GPU 强前瞻搜索 + **GBDT / 微型 MLP**；**层级动作提议器 + 同种子 CRN-GRPO/PPO**；纯 Zero **IS-MCTS + Playout Cap**（先小 MLP 跑通 → 价值余量诊断 → 实体/异构图 Transformer）；联赛混合 RL + 蒸馏微秒级对手网络。
 - **T4B — 超大规模卡池 TCG、Roguelike 构筑与自走棋**：无头剥离官方本体或**声明式正交卡牌 IR + 编译型内核**；**实体集合 Transformer + 动态候选打分**；**异步分段 PPO + 双优势链 GAE + CTDE**；**现实校准对手库**；同架构集成蒸馏与关键节点决策期搜索。
@@ -89,9 +89,10 @@ python3 skills/boardgame-ai-architect/scripts/recommend_stack.py \
   --branching large --horizon long --content medium --topology graph \
   --compute-tier T2_CONSUMER_GPU_OR_MPS --replays none --engine headless_script
 
-# 3. 计算多人配对评测所需样本量、置信区间或 SPRT 提前停止判定
+# 3. 计算多人配对评测样本量、SPRT、样本复用率及无偏去噪价值面板
 python3 skills/boardgame-ai-trainer/scripts/eval_power.py sample-size --players 4 --delta 0.03 --paired
 python3 skills/boardgame-ai-trainer/scripts/eval_power.py sprt --wins 185 --losses 130 --draws 25 --elo0 0 --elo1 25
+python3 skills/boardgame-ai-trainer/scripts/eval_power.py reuse-ratio --games-per-gen 3000 --decisions-per-game 56 --steps-per-gen 1000 --batch-size 512
 
 # 4. 估算自博弈/RL 训练墙钟耗时、Playout Cap 加速比与磁盘滚动窗口占用
 python3 skills/boardgame-ai-trainer/scripts/throughput_budget.py \

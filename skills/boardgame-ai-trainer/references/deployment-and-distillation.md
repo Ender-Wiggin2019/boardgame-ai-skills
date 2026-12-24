@@ -38,9 +38,28 @@ Running deep search at every decision of a 400–800 step game is prohibitively 
 | **Desktop / Native Local Engine** | Native Rust/C++ + **int16 quantized NNUE** or **ONNX Runtime / libtorch / candle** | Bit-exact legal move check + float tolerance fixture | <1 ms (NNUE) to 50 ms |
 | **Live Ranked / Online Game Server** | Dedicated worker pool with **explicit CPU/memory quotas**, per-move hard wall-clock budget, safe timeout fallback to fast greedy policy, and strict version handshake | Continuous canary telemetry + live illegal-move/timeout counters | 30–2,000 ms (depends on real-time vs turn-based SLA) |
 
+### CPU & WASM Forward-Pass Optimizations (Bit-Identical)
+When deploying compact MLPs (<1M params) inside Rust native or Browser WebAssembly workers where forward passes dominate >85% of move time:
+1. **Column-Major Zero-Input Skipping GEMV (+35–49% Speedup)**:
+   - Store linear weights transposed by input column (`W_col[in_idx][out_idx]`) and accumulate outputs in fixed chunks (e.g., 32 outputs at a time, preserving exact summation order and avoiding platform-divergent FMA so outputs remain bit-identical across x86/ARM/WASM).
+   - Skip `if x[in_idx] == 0.0` before touching the column! In board games, ~60–75% of sparse observation inputs and ~50% of post-ReLU hidden activations are exact zeros.
+2. **Normalization-Free Export & Per-Load Parity Files**:
+   - Avoid BatchNorm/LayerNorm in small deployed MLPs so train and eval paths are identical.
+   - Ship a compact `.parity` file (reference PyTorch outputs on a fixed state corpus) beside every checkpoint and assert exact match on every load.
+3. **Lazy Dedicated Web Worker**:
+   - Isolate heavy WASM neural players in their own dedicated Web Worker, instantiated lazily only when a user selects that AI tier, keeping initial page load zero-cost.
+   - Always bundle JS/TS search engines (e.g., esbuild) before benchmarking or running strength ladders—unbundled dev module runners add getter indirection on every node expansion and can read 5×–10× slower than production!
+
+### Outlier-Resistant Latency Budgeting (Theil-Sen + Bisection)
+When choosing the shipped simulation count (`play_simulations`) to satisfy strict tail-latency SLAs (e.g., `p95 <= 1.5 s`, `p99.9 <= 2.5 s`):
+1. **Never tune with fixed linear steps**—a single OS background spike on `p99.9` will prematurely halt the sweep far below true capacity.
+2. **Fit a Theil-Sen robust regression line** (median slope across pairwise points, immune to outliers) through measured `(simulations, percentile_ms)` data, jump directly to its budget crossing, expand geometrically (`100, 200, 400...`) until the pass/fail verdict flips, then **bisect** to the safe bound. Re-measure any pass that fails on `p99.9` alone.
+3. **Measure strictly on an idle machine** (not immediately after sustained training, when thermal throttling shifts move times by 15–20%), and **spend higher simulation budgets only where SPRT head-to-head matches prove real Elo gain**!
+
 ### Production Deployment Checklist
-- [ ] Strip all training-only modules (`PrivCritic`, replay buffers, debug RNG access) from exported inference bundles.
+- [ ] Strip all training-only modules (`PrivCritic`, `AuxHeads`, replay buffers, debug RNG access) from exported inference bundles.
+- [ ] Verify every checkpoint against its `.parity` sidecar on load (`max abs diff < 1e-5` to `1e-6`, or exact quantized match).
 - [ ] Embed a **model + rules + feature-schema SHA-256 manifest** in every release artifact; fail fast if frontend/server/model versions drift.
-- [ ] Benchmark **P50 and P95 latency** on realistic production hardware (e.g., 2 vCPU shared server or mid-range browser laptop), not just a fast dev workstation.
-- [ ] Maintain a **safe deterministic fallback** (fast greedy forward pass or tactical heuristic) if search exceeds its wall-clock deadline.
+- [ ] Benchmark **P50, P95, and P99** latency on realistic idle target hardware (and verify JS/WASM bundle mode, never unbundled dev runner).
+- [ ] Maintain a **safe deterministic fallback** (fast greedy forward pass or tactical heuristic) if search exceeds its wall-clock deadline (keep search deterministic by never reading clocks inside core search logic when reproducible play is required).
 - [ ] Keep legacy save/replay format compatibility whenever upgrading bundled WASM/native AI binaries.

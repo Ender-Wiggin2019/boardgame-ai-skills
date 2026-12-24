@@ -19,15 +19,34 @@ Rigorous evaluation and systematic root-cause diagnosis separate projects that s
    - Report every test strictly as **`BETTER`**, **`WORSE`**, or **`INCONCLUSIVE`** (never say "no effect" when the confidence interval still spans meaningful gains).
 4. **Track Score Margin as a Lower-Variance Secondary Metric**:
    - In VP-based games, score difference (VP margin) typically has much lower relative variance than binary win/loss and catches regressions earlier.
-5. **Prevent Anchor Saturation & Peeking Bias**:
-   - Once your agent beats a fixed anchor >80–90% of the time, the anchor is saturated and blind to further gains. Switch to **rolling historical anchors** (e.g., `-50` or `-100` iterations ago) plus periodic tournament pools.
-   - Never stop an evaluation early the moment `p < 0.05` (sequential peeking inflates false positives); if you want early stopping, use **SPRT** (`scripts/eval_power.py sprt`) with pre-registered bounds.
-6. **External Generalization Check**:
+5. **Prevent Anchor Saturation, Rolling-Pool Elo Inflation & Peeking Bias**:
+   - **Warning — Rolling Champions' Pool Elo Ratchet Trap**: Do *not* measure long runs by maintaining a rolling pool of "champions" where a new milestone replaces the weakest champion whenever its noisy rating (`+/-7 Elo`) beats it and keeps its entry rating. Selection bias systematically keeps lucky high-rated checkpoints and drops unlucky ones, **inflating the entire Elo scale by 2×–3×** (e.g., reporting +240 Elo when direct head-to-head is +105 Elo, or reporting +30 Elo on a completely flat run). Even jointly refitting all logged pool matches fails to remove this drift because distant checkpoints connect only through biased short chains.
+   - **Proven Alternative — Fixed Calibrated Anchors**: Select **3–4 committed milestones** spanning weak-to-strong tiers, lock their relative ratings *once* via a high-precision round-robin (e.g., 4,000 games/pair), and evaluate every future milestone on **fresh unseen seeds** against those fixed anchors with **zero admission or replacement**. When your best checkpoint saturates the top anchor (>85% win-rate), lock a new fixed anchor suite rather than ratcheting continuously.
+   - **Verify Proxy Rank Monotonicity**: If milestones are evaluated at a low simulation proxy (e.g., 200 sims) for speed while production ships at high simulations (e.g., 10,000+ sims), periodically run direct high-sim matches between spaced milestones to confirm **zero rank reversals**.
+   - **Null Match (Seat-Advantage) Calibration**: Before establishing any fixed win-rate promotion gate (e.g., "must beat benchmark >=60%"), run the **null match** (an identical deterministic player against itself over the exact same seeds). In asymmetric turn-order games, seat advantage alone can split identical players 58%–62%; a threshold below or near the null gates nothing.
+   - **No Peeking & Float-Safe Stop Rules**: Never stop an evaluation early when `p < 0.05`—use **SPRT** (`scripts/eval_power.py sprt`) with pre-registered bounds. When automating patience/stopping rules on progress sums or ratings, round comparisons to a fixed precision (e.g., 9 decimal places) so IEEE-754 rounding noise (`1.8899999999999997 < 1.8900000000000001`) never triggers false early halts.
+6. **External Generalization & Stale-by-Design Blunder Corpus**:
    - Maintain a held-out set of positions from real human play or independent external bots. Self-play agents often stay overconfident on out-of-distribution board states humans reach; monitoring value calibration on external positions catches blind spots early.
+   - Maintain a **stale-by-design tactical blunder corpus** (frozen reference evaluations tagged with the commit that produced them). Never auto-regenerate reference values alongside the bot—otherwise every regression scores as a tie against itself.
 
 ---
 
-## 2. Systematic Plateau Diagnostic Tree
+## 2. Noise-Corrected Multi-Replay Value Panel (Fast Exact Value Diagnostics)
+
+Raw MSE against single-game terminal outcomes `z` contains huge irreducible stochastic variance, so it cannot tell you *how close your value head is to ground truth* or *which round/phase is broken*.
+
+### Unbiased Estimator Formula
+Sample 1,000–2,000 held-out positions (split by game phase / round, separating move positions from stochastic round boundaries). For each position `i`, run `R >= 16` independent continuation replays to game end with hidden deck/bag orders freshly reshuffled, obtaining empirical mean win value `p_hat_i` and sample variance `s_i^2` across the `R` replays.
+
+Naive MSE `mean((v_i - p_hat_i)^2)` **overstates** true error `E[(v - p)^2]` by `p_hat`'s own sampling variance `sigma^2 / R` (often ~0.04 in noisy early rounds, completely swamping real gains!). Subtract the unbiased variance estimator:
+
+$$\widehat{\text{MSE}}_{\text{true}} = \frac{1}{N}\sum_{i=1}^{N}(v_i - \hat{p}_i)^2 \;-\; \frac{1}{N}\sum_{i=1}^{N}\frac{s_i^2}{R}$$
+
+Run `scripts/eval_power.py value-panel` to compute per-round noise-corrected MSE, bias, and **paired bootstrap 95% CIs** between two checkpoints in seconds. If error collapses near `0.005–0.01` on early rounds while remaining `>0.15` on the penultimate round boundary, you have pinpointed a late-game horizon bottleneck (addressable via two-pass past-boundary refinement or deeper features, not more generic early-game training).
+
+---
+
+## 3. Systematic Plateau Diagnostic Tree
 
 When playing strength stops improving, **do not guess a random algorithm trick**. Run these five diagnostics in exact order:
 
@@ -37,43 +56,55 @@ Strength Stalled?
   │     ├─ Measure GPU utilization %, decisions/sec, games/min, OS throttling, VRAM leaks.
   │     └─ If GPU util < 50%: optimize simulation/encoding/IPC first (not the neural net).
   │
-  ├─ 2. DATA INTAKE & STALENESS CHECK: Is every game phase actually reaching the learner?
-  │     ├─ Log per-phase/per-act intake rate (early game vs midgame vs endgame), not just total drop rate.
-  │     ├─ Check value-head train vs val loss (value memorization -> add Playout Cap value-only samples).
+  ├─ 2. SAMPLE REUSE, INTAKE & MEMORIZATION CHECK:
+  │     ├─ Compute effective sample reuse via `eval_power.py reuse-ratio`:
+  │     │    reuse = (steps_per_gen * batch_size) / (window_games * decisions_per_game).
+  │     │    • If reuse >= 10x and train_MSE << fresh_MSE (e.g., 0.33 vs 0.90): VALUE MEMORIZATION!
+  │     │    • Fix: Increase games/generation (or cut steps/gen) until reuse drops to ~2x-4x,
+  │     │      and add Playout Cap value-only samples. (Symmetry augmentation alone will NOT fix it!)
+  │     ├─ Benchmark per-round fresh value MSE against a trivial 1-feature linear score-difference line:
+  │     │    • If your neural net loses to a linear score formula on fresh games, fix reuse/data before anything else.
+  │     ├─ Log per-phase/per-act intake rate (early game vs midgame vs endgame) in async PPO.
   │     └─ Check exploration noise: forced random actions in macro decisions inject huge outcome variance.
   │
-  ├─ 3. HEALTH & PLASTICITY CHECK (cheap local telemetry):
+  ├─ 3. HEALTH, OPTIMIZER & LR FLOOR CHECK:
   │     ├─ Check gradient norms, weight-displacement ratios, dormant units, policy entropy by decision type.
+  │     ├─ On SGD+momentum self-play loops: try stepping LR down cleanly (lr/10 -> lr/100 -> lr/200)
+  │     │  while inheriting momentum buffers — often unlocks +150 to +350 Elo after initial convergence!
   │     ├─ Check if entropy collapsed on rare macro decisions (give macro decisions a higher entropy coef).
   │     └─ Check if a validation rollback gate is silently rejecting every update on a tiny validation split.
   │
-  ├─ 4. VALUE-HEADROOM & REPRESENTATION DIAGNOSTIC (proves if architecture is saturated):
-  │     ├─ Sample 1,000-2,000 representative states.
-  │     ├─ Estimate "true" value via 16-32 continuation rollouts per state (or deep search root value).
-  │     ├─ Compare Network Value R^2 vs Search/Rollout R^2:
-  │     │    • Large gap (e.g., Network R^2 = 0.75 vs Search R^2 = 0.84) => Value head has major headroom.
-  │     ├─ Freeze the backbone and retrain ONLY the value head (or double data/value-loss weight):
-  │     │    • If head-only retraining & more data fail to close the R^2 gap => BACKBONE REPRESENTATION IS SATURATED!
-  │     │    • Action: Upgrade architecture (e.g., MLP -> Entity Transformer / GNN / Global Pooling)
+  ├─ 4. NOISE-CORRECTED VALUE-HEADROOM & REPRESENTATION DIAGNOSTIC:
+  │     ├─ Evaluate on a fixed R>=16 replay panel (`eval_power.py value-panel`) broken down by round/phase.
+  │     ├─ Compare Network noise-corrected MSE (or R^2) vs Search/Rollout MSE (or R^2):
+  │     │    • Large gap => Value head has major headroom.
+  │     ├─ Freeze the backbone and retrain ONLY a 4x larger value head (or double data/value weight):
+  │     │    • If head-only retraining fails to close the gap => BACKBONE / INPUT REPRESENTATION IS SATURATED!
+  │     │    • Warning: Do not confuse "wider network learns faster on an early offline screen" with
+  │     │      "wider network reaches a higher self-play ceiling" — validate on full-lineage convergence.
+  │     │    • Action: Upgrade to topology-aligned architecture (Entity Transformer / GNN / Global Pooling)
   │     │      or add missing domain-computed public features (e.g., exact reachability/combat preview).
   │
-  └─ 5. CHURN & OPPONENT-DISTRIBUTION CHECK (post-convergence plateau):
-        ├─ Measure policy flip-rate across adjacent checkpoints on fixed states; if ~25-35% of close games
-        │  oscillate due to RL churn (even after halving LR) -> apply Same-Architecture Ensemble Distillation.
-        ├─ Inspect loss replays: are losses concentrated in specific tactical endgames? -> add selective
-        │  test-time search (PIMC / IS-MCTS) at those critical states.
+  └─ 5. CHURN, BOUNDARY HORIZON & OPPONENT-DISTRIBUTION CHECK:
+        ├─ Measure policy flip-rate across adjacent checkpoints; if close games oscillate due to RL churn
+        │  -> apply Same-Architecture Ensemble Distillation.
+        ├─ Value panel error concentrated solely at the penultimate round boundary?
+        │  -> Apply Two-Pass Past-Boundary Refinement + Conservative Exact Endgame Proof at inference.
         └─ Losing to external humans/bots despite beating self-play? -> opponent-distribution mismatch:
            introduce Reality-Calibrated Opponent Libraries or mix diverse historical/archetype opponents.
 ```
 
 ---
 
-## 3. Common "Clever Tricks" That Frequently Disappoint (Ablate Carefully)
+## 4. Common "Clever Tricks" That Frequently Disappoint (Ablate Carefully)
 
 Before investing weeks into complex add-ons, note that empirical board-game ablations frequently show **neutral or negative wall-clock ROI** for:
-- **Strict AlphaZero Promotion Gating** in noisy multiplayer games (burns 30–40% of wall-clock trying to pick a winner amid high variance; training directly on latest weights + periodic evaluation is faster and smoother).
+- **Strict AlphaZero Promotion Gating** in noisy multiplayer games (burns 30–40% of wall-clock trying to pick a winner amid high variance; training directly on latest weights + periodic fixed-anchor evaluation is faster and smoother).
+- **Rolling Champions' Pools Without Fixed Anchors** (ratchets Elo upward 2×–3× via selection bias).
+- **Symmetry Augmentation Alone as a Fix for Value Memorization** (permuting interchangeable slots fails when remaining board/score state still fingerprints each game; fix sample-reuse ratio first).
+- **Offline Capacity Screens Extrapolated Blindly to Self-Play Ceilings** (wider networks often win early offline screens simply because they learn *faster*, then finish level with or below the leaner network at self-play convergence).
 - **Heavy PFSP / Exploiter / Style-Shaped Leagues** when the game already has rich setup randomness and high seat variance (often slows iterations by 40–50% without exposing real weaknesses).
-- **Naive Gumbel Min-Max Normalization** in 3–4P non-zero-sum games (can produce overly sharp targets compared to standard PUCT visit distributions).
-- **Distilling Sparse/Noisy Search Labels** directly into a policy network (small noisy Q-gaps fail to transfer cleanly; distilling a smooth same-architecture checkpoint ensemble transfers far better).
+- **Gumbel Search at High Simulation Budgets (>=1,000 sims) or 3–4P Noisy Games** (great at 16–200 sims with small `m`, but loses to PUCT at 1,000+ sims).
+- **Distilling Sparse/Noisy Search or Lookahead Labels** directly into a policy/value network (small noisy gaps or rare 1–2% boundary lookahead shards rarely transfer cleanly; distilling a smooth same-architecture checkpoint ensemble transfers far better).
 - **Widening an Already-Saturated Flat MLP** (e.g., 512 -> 1024) instead of switching to a topology-aligned Entity Transformer / GNN.
 - **Letting the Policy Choose Equivalent Low-Level Sub-Options** (e.g., picking which identical resource supply node to spend from) inside the main action prior—better resolved post-search via value evaluation or deterministic canonicalization.

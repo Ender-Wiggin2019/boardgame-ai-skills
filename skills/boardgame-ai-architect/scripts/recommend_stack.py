@@ -223,22 +223,32 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
     elif tier == "T2A":
         archetype_ref = "references/archetypes/light-euro-fast-track.md"
         if compute == "T1_CPU_ONLY":
-            primary = "Expectimax / Determinized MCTS / Beam Search + CMA-ES Auto-Tuned Heuristic Weights"
-            ceiling = "Lightweight AlphaZero / Gumbel AlphaZero (once a single GPU is available)"
-            cold_start = "Domain heuristic (10-30 features) tuned via CMA-ES on fast compiled rollouts"
-            model_family = "Parameterized heuristic or tiny MLP (<50K params)"
-            search_strategy = "Expectimax or Determinized MCTS with chance-node branching cap"
-            param_budget = "<50K params"
+            primary = (
+                "Expectimax / Determinized MCTS + CMA-ES Heuristic Tuning (fastest: hours) OR "
+                "CPU-Only Compact AlphaZero (compiled Rust/C++ search + forward pass + normalization-free ~500K MLP + "
+                "PyTorch CPU batch SGD, pre-deal boundary stopping & eval memo: 3-7 days)"
+            )
+            ceiling = (
+                "CPU-Only Compact AlphaZero + Training-Only Aux Heads + Conservative Exact Endgame Proof "
+                "+ Two-Pass Past-Boundary Refinement (deploys to Browser WASM at 10k-100k sims)"
+            )
+            cold_start = "Domain heuristic tuned via CMA-ES (hours) or Pure Zero self-play on compiled Rust engine (low sample-reuse ratio ~3x)"
+            model_family = "Parameterized heuristic (<50 params) OR normalization-free residual MLP (4x256, ~500K-700K params)"
+            search_strategy = "Expectimax / Determinized MCTS, or Pre-Deal Boundary PUCT + Eval Memo + Endgame Alpha-Beta Proof"
+            param_budget = "<50K params (CMA-ES/GBDT) or ~500K-700K params (CPU-only compiled-forward AlphaZero)"
         else:
             primary = (
-                "Lightweight AlphaZero / Gumbel AlphaZero with KataGo-style Playout Cap Randomization "
-                "and Auxiliary Score-Margin Head"
+                "Lightweight AlphaZero / Gumbel AlphaZero with KataGo-style Playout Cap Randomization, "
+                "Pre-Deal Round-Boundary Stopping, and Training-Only Auxiliary Heads"
             )
-            ceiling = "Compact Entity Transformer + Multi-Seat IS-MCTS"
-            cold_start = "Pure Zero self-play on fast Rust/C++ engine (hours to 2 days on 1 GPU)"
-            model_family = "Compact Residual MLP (256x3) or small ResNet/Entity Net (<1M params)"
-            search_strategy = "Determinized PUCT MCTS or Gumbel Sequential Halving (low-sim friendly)"
-            param_budget = "0.2M-1.5M params"
+            ceiling = (
+                "PUCT AlphaZero + Step-Down LR + Conservative Exact Endgame Proof + Two-Pass Past-Boundary Refinement "
+                "(or Compact Entity Transformer + Multi-Seat IS-MCTS for 3-4P)"
+            )
+            cold_start = "Pure Zero self-play on fast Rust/C++ engine (control sample-reuse ratio <=4x)"
+            model_family = "Normalization-free Residual MLP (4x256, ~600K params) or small ResNet/Entity Net (<1M params)"
+            search_strategy = "Pre-Deal Boundary PUCT (or Gumbel at <=200 sims with small m) + Per-Game Eval Memo"
+            param_budget = "0.3M-1.5M params"
 
     elif tier == "T2B":
         archetype_ref = "references/archetypes/light-euro-fast-track.md"

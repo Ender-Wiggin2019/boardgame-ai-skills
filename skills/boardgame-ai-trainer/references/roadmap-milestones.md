@@ -79,7 +79,7 @@ Never jump straight into multi-week neural training. Progress through five gated
 
 **Hard Exit Gates**:
 - [ ] One-change-at-a-time ablations pass paired evaluation gates; negative or neutral experiments are reverted/archived as patches (no dead flags in main code).
-- [ ] Anchors that saturate (>80–90% win rate) are replaced by rolling historical anchors (e.g., `-50` / `-100` iterations ago).
+- [ ] Once initial baselines saturate (>80–90% win rate), rate milestones against **3–4 Fixed Calibrated Anchors** on fresh seeds (avoid rolling champions' pools that silently ratchet Elo upward via selection bias), and periodically verify monotonic rank agreement between low-sim eval and shipped high-sim play.
 
 ---
 

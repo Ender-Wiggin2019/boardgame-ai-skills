@@ -27,7 +27,7 @@ All guidance is distilled into **abstract, reusable engineering methodology**—
 - **T1 — Large Perfect-Info Classics**:
   - Tactical piece-exchange games (Chess, Xiangqi, Shogi): Alpha-Beta + **NNUE**.
   - Spatial / large-branching games (Go, Hex, Amazons): **KataGo** paradigm (Global Pooling, Playout Cap Randomization, Auxiliary Ownership/Score Heads, Policy Target Pruning) & **Gumbel AlphaZero**.
-- **T2A / T2B — Light & Mid Modern Eurogames** (Azul, Splendor, Cascadia, Ticket to Ride, Catan): Expectimax/MCTS + **CMA-ES** (zero-GPU), compact AlphaZero/Gumbel with Playout Cap, or vectorized **Maskable PPO**.
+- **T2A / T2B — Light & Mid Modern Eurogames** (Azul, Splendor, Cascadia, Ticket to Ride, Catan): Expectimax/MCTS + **CMA-ES** (zero-GPU), **CPU-only compact AlphaZero** (compiled Rust/C++ forward pass + normalization-free MLP + pre-deal round-boundary stopping + eval memo + conservative exact endgame proof & two-pass past-boundary refinement), GPU AlphaZero/Gumbel with Playout Cap, or vectorized **Maskable PPO**.
 - **T3A / T3B — Imperfect-Info & Combinatorial Card Games**: **MCCFR / DeepCFR / ReBeL** for bluffing-critical games (Poker, Liar's Dice); **OBL / Other-Play + SPARTA** for cooperative hidden-info games (Hanabi); **DMC** or **Large-SL + Oracle/CTDE + PPO** for combinatorial/multi-player card games.
 - **T4A — Heavy Multi-Player Modern Eurogames**: Zero-GPU Domain Lookahead + **GBDT / Tiny-MLP**; **Hierarchical Action Proposer + Same-Seed CRN-GRPO/PPO**; Pure-Zero **IS-MCTS + Playout Cap** (MLP → Entity/Graph Transformer); League Hybrid RL + Distilled Microsecond Opponent Net.
 - **T4B — Massive-Content TCGs, Roguelike Deck-Builders & Auto-Battlers**: Presentation-stripped headless host or **Declarative Orthogonal Card IR**; **Entity-Set Transformer + Dynamic Candidate Scoring**; **Async Segmented PPO + Dual-Chain GAE + CTDE**; **Reality-Calibrated Opponent Libraries**; Ensemble Distillation & Selective Decision-Time Search.
@@ -110,7 +110,7 @@ boardgame-ai-skills/
         ├── SKILL.md
         ├── agents/openai.yaml
         ├── scripts/
-        │   ├── eval_power.py                # Sample-size, paired CI, Elo & SPRT calculator
+        │   ├── eval_power.py                # Sample-size, paired CI, SPRT, reuse-ratio & noise-corrected value-panel
         │   └── throughput_budget.py         # Wall-clock, Playout Cap & disk estimator
         └── references/
             ├── roadmap-milestones.md

@@ -29,21 +29,41 @@ Vanilla AlphaZero learns *only* from sparse binary win/loss outcomes (+1/-1) and
    - **Heads**: Policy logits (over board + pass), Win/Draw/Loss value head, Score-mean + Score-std / distributional head, optional per-cell ownership auxiliary head.
 3. **Training Loop**:
    - **No Promotion Gate**: Always generate self-play with the latest network (eliminates 30–40% wasted gating time); optionally mix 20–30% recent historical checkpoints if cyclical forgetting appears.
-   - **Sliding Window Buffer**: Keep recent ~10–25 iterations (or KataGo-style sublinear growing window `N^0.75`) and train 1–2 epochs per iteration with AdamW / SGD + cosine/OneCycle LR.
-   - **Value Target Blend**: `0.5 * terminal_outcome + 0.5 * root_search_value` (or TD-lambda blend) lowers gradient variance substantially.
+   - **Control Sample-Reuse Ratio Explicitly**: Compute `reuse = (steps_per_gen * batch_size) / (window_games * decisions_per_game)` using `scripts/eval_power.py reuse-ratio`. Keep effective reuse around **2×–4×**; values >=10×–18× cause severe value-head memorization even with symmetry augmentation enabled.
+   - **Training-Only Zero-Cost Auxiliary Heads**: Attach auxiliary heads to the trunk during training to predict rich terminal signals (e.g., normalized final score margin `margin / scale` and binary/continuous final board occupancy/structure, weighted ~0.25–0.5 each), and **do not export them** into inference checkpoints. When adding them mid-lineage over a sliding buffer whose older shards lack aux labels, gate the aux loss with a per-sample `has_aux` mask so supervision phases in smoothly without restarting from scratch.
+   - **Staged Step-Down LR Schedule (SGD + Momentum)**: On SGD+momentum loops (`momentum=0.9`, `weight_decay=1e-4`), a plateau at initial LR (e.g., `0.02`) is often an optimizer noise floor rather than a capacity ceiling. Keep weights, buffer, and momentum buffers intact while stepping **only the learning rate** down in discrete runs (`lr -> lr/10 -> lr/100 -> lr/200 -> lr/400`), letting each stage run until your stopping rule fires. This single lever routinely unlocks **+150 to +350 Elo** after the initial plateau.
+   - **Value Target Blend**: `0.5 * terminal_outcome + 0.5 * root_search_value` (or TD-lambda blend) lowers gradient variance substantially in noisy games. Note: in compact deterministic-round games, ablate search-value blending carefully—pure terminal outcomes + Playout Cap + auxiliary heads can outperform blended targets if the value head underfits late-game boundaries.
 
 ---
 
-## 3. Gumbel AlphaZero Variant (Low-Simulation Regimes)
+## 3. Gumbel AlphaZero vs PUCT: Exact Regime Boundaries
 
-When your simulation budget per move during self-play must stay very small (e.g., **8 to 32 simulations per move** due to slow rules or tight GPU limits):
-- Standard PUCT visit counts become noisy and stop guaranteeing policy improvement.
-- **Gumbel AlphaZero** uses **Gumbel-Top-k + Sequential Halving** at the root and constructs completed Q-value policy targets (`softmax(logits + sigma(completed_Q))`), guaranteeing monotonic policy improvement even at tiny simulation budgets.
-- **Multi-player warning**: In 3–4P non-zero-sum games, standard min-max Q-rescaling inside Gumbel targets can become overly sharp—benchmark directly against tuned PUCT (`c = 0.5–1.0`) before committing.
+Gumbel AlphaZero uses **Gumbel-Top-k + Sequential Halving** at the root and completed-Q policy targets (`softmax(logits + sigma(completed_Q))`). Treat it as a **low-simulation specialist**, NOT a universal drop-in upgrade over PUCT:
+
+| Simulation Budget / Move | Winner | Critical Parameter & Failure Mode |
+|---|---|---|
+| **Tiny (8–32 sims)** | **Gumbel (+90 to +160 Elo)** | **Keep considered root actions `m` small relative to total budget** (e.g., `m = 4–8` at 16 sims). Setting `m = 16` at 16 sims gives each candidate 1 visit—degenerating into a 1-ply search that loses to PUCT! |
+| **Moderate (64–200 sims)** | **Gumbel (+30 to +65 Elo)** | Set `m = 16` (at 64 sims, `m = 32` already regresses). Set `gumbel_scale = 0` for deterministic eval/play; `scale = 1` is only for self-play exploration. |
+| **High (>=1,000 sims)** | **PUCT (+50+ Elo over Gumbel)** | Sequential halving spreads budget across bracket stages instead of focusing deeply on the best variations; switching a high-sim search to Gumbel makes full-strength play *weaker*. |
+| **Multi-Player (3–4P) Non-Zero-Sum** | **Usually PUCT** | Min-max Q-rescaling inside Gumbel targets can become overly sharp under multi-seat variance; always benchmark against tuned PUCT (`c_puct = 0.5–1.0`). |
 
 ---
 
-## 4. Adapting AlphaZero / KataGo to Multi-Player Imperfect-Info Board Games
+## 4. Lossless Search Acceleration & Memory Engineering (Bit-Identical)
+
+When a deterministic neural forward pass is a pure function of `(observation, legal_mask)`, two pure-engineering patterns yield massive speedups and RAM reductions with **zero algorithmic approximation**:
+
+1. **Per-Game Exact Evaluation Memo (55–60% Call Elimination)**:
+   - Maintain a hash table (`Memo`) per game (shared across moves of that game—both intra-search transpositions AND subtrees carried over to subsequent plies hit the cache; empirical hit rates reach **55–60%**!).
+   - **Compact Dictionary-Coded Keys**: Board observation vectors typically contain only ~20–100 distinct discrete float values (normalized small counts/flags). Map the first 255 distinct float bit-patterns encountered in a game to 1-byte codes (`0..254`, with `255` + 4 raw bytes as escape). Keys shrink by ~4× while remaining an **exact bijection** of the raw float array + legal mask.
+   - Because cached outputs are exact, search visit counts and self-play samples stay **bit-identical** to an uncached run.
+2. **Stateless MCTS Tree Node Layout (-25–30% Peak RAM)**:
+   - Store **no game state inside MCTS tree nodes**; replay the short move path from the root during selection (trivial cost for games with <=80 plies/round).
+   - Store each action's visit count and value sum on the **child node** only after that action is actually taken (unvisited legal actions store only `(action_id, prior)`). Lets 100K–200K-simulation trees fit inside **~50 MB** in a browser WebAssembly worker.
+
+---
+
+## 5. Adapting AlphaZero / KataGo to Multi-Player Imperfect-Info Board Games
 
 When moving from 2P perfect-info to 3–4P hidden-info board games:
 1. **Information-Set MCTS (IS-MCTS) + Determinization**: Resample hidden hands/decks per simulation (or run root-level ensemble determinization) while aggregating statistics over legal moves in the acting player's information set.

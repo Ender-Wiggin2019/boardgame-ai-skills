@@ -10,7 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from typing import Any, Dict
+import random
+from typing import Any, Dict, List, Optional
 
 
 def norm_cdf(x: float) -> float:
@@ -263,13 +264,169 @@ def calc_sprt(
     }
 
 
+def calc_reuse_ratio(
+    games_per_gen: int,
+    decisions_per_game: float,
+    window_gens: int,
+    steps_per_gen: int,
+    batch_size: int,
+) -> Dict[str, Any]:
+    if games_per_gen <= 0 or decisions_per_game <= 0 or window_gens <= 0 or steps_per_gen <= 0 or batch_size <= 0:
+        raise ValueError("All inputs must be strictly positive")
+
+    samples_per_gen = games_per_gen * decisions_per_game
+    window_samples = samples_per_gen * window_gens
+    draws_per_gen = steps_per_gen * batch_size
+    # Each generation's samples stay in the window for `window_gens` generations;
+    # expected times each sample is drawn across its lifetime = (draws_per_gen * window_gens) / window_samples = draws_per_gen / samples_per_gen
+    lifetime_reuse = draws_per_gen / samples_per_gen
+    epochs_per_gen_over_window = draws_per_gen / window_samples
+
+    if lifetime_reuse >= 10.0:
+        risk = "HIGH_MEMORIZATION_RISK"
+        advice = (
+            "Severe value-head memorization risk. Increase games_per_gen (or reduce steps_per_gen/batch_size) "
+            "to bring lifetime_reuse into 2x-4x, and enable Playout Cap value-only samples. "
+            "Symmetry augmentation alone rarely fixes high-reuse memorization."
+        )
+    elif lifetime_reuse > 5.0:
+        risk = "MODERATE_OVERFIT_RISK"
+        advice = (
+            "Monitor fresh-game vs training value MSE per round against a simple linear score-difference baseline. "
+            "Consider increasing games_per_gen if fresh MSE lags."
+        )
+    elif lifetime_reuse < 1.0:
+        risk = "UNDER_TRAINED_PER_SAMPLE"
+        advice = "Samples leave the window before being seen once on average; consider increasing steps_per_gen or window_gens."
+    else:
+        risk = "HEALTHY"
+        advice = "Sample reuse is in the healthy ~1.5x-5x band for self-play value generalization."
+
+    return {
+        "mode": "reuse-ratio",
+        "games_per_gen": games_per_gen,
+        "decisions_per_game": decisions_per_game,
+        "window_gens": window_gens,
+        "window_games": games_per_gen * window_gens,
+        "window_samples": int(round(window_samples)),
+        "draws_per_gen": draws_per_gen,
+        "epochs_per_gen_over_window": round(epochs_per_gen_over_window, 4),
+        "lifetime_sample_reuse": round(lifetime_reuse, 2),
+        "risk_level": risk,
+        "advice": advice,
+    }
+
+
+def analyze_value_panel(
+    panel_path: str,
+    bootstrap_iters: int = 1000,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Noise-corrected multi-replay value error: mean((v - p_hat)^2) - mean(s^2 / R).
+
+    Input JSONL format (one position per line):
+      {"v": 0.42, "replays": [1, -1, 1, ...], "phase": "round_4", "v_base": 0.35}
+    where `phase` and `v_base` (for paired comparison) are optional.
+    """
+    rows: List[Dict[str, Any]] = []
+    with open(panel_path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            rows.append(json.loads(line))
+    if not rows:
+        raise ValueError("Panel file contains no rows")
+
+    def summarize(subset: List[Dict[str, Any]]) -> Dict[str, Any]:
+        n = len(subset)
+        raw_sq: List[float] = []
+        noise_var: List[float] = []
+        biases: List[float] = []
+        paired_diffs: List[float] = []
+        has_base = all("v_base" in r for r in subset)
+
+        for r in subset:
+            replays = [float(x) for x in r["replays"]]
+            k = len(replays)
+            if k < 2:
+                raise ValueError("Each panel position requires at least 2 replays to estimate sample variance s^2")
+            p_hat = sum(replays) / k
+            s2 = sum((x - p_hat) ** 2 for x in replays) / (k - 1)
+            v = float(r["v"])
+            err = (v - p_hat) ** 2
+            raw_sq.append(err)
+            noise_var.append(s2 / k)
+            biases.append(v - p_hat)
+            if has_base:
+                vb = float(r["v_base"])
+                # Candidate error minus baseline error (negative => candidate is better)
+                paired_diffs.append(err - (vb - p_hat) ** 2)
+
+        raw_mse = sum(raw_sq) / n
+        correction = sum(noise_var) / n
+        true_mse = raw_mse - correction
+        bias = sum(biases) / n
+
+        res: Dict[str, Any] = {
+            "positions": n,
+            "raw_mse": round(raw_mse, 6),
+            "noise_correction": round(correction, 6),
+            "noise_corrected_mse": round(true_mse, 6),
+            "mean_bias": round(bias, 6),
+        }
+        if has_base:
+            mean_delta = sum(paired_diffs) / n
+            rng = random.Random(seed)
+            boots: List[float] = []
+            for _ in range(max(100, bootstrap_iters)):
+                total = 0.0
+                for _i in range(n):
+                    total += paired_diffs[rng.randrange(n)]
+                boots.append(total / n)
+            boots.sort()
+            lo = boots[int(0.025 * len(boots))]
+            hi = boots[min(len(boots) - 1, int(0.975 * len(boots)))]
+            if hi < 0.0:
+                verdict = "BETTER"
+            elif lo > 0.0:
+                verdict = "WORSE"
+            else:
+                verdict = "INCONCLUSIVE"
+            res["paired_mse_diff_vs_base"] = round(mean_delta, 6)
+            res["paired_ci_95"] = [round(lo, 6), round(hi, 6)]
+            res["verdict"] = verdict
+        return res
+
+    overall = summarize(rows)
+    by_phase: Dict[str, Dict[str, Any]] = {}
+    if any("phase" in r for r in rows):
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            ph = str(r.get("phase", "unknown"))
+            grouped.setdefault(ph, []).append(r)
+        for ph in sorted(grouped.keys()):
+            by_phase[ph] = summarize(grouped[ph])
+
+    out: Dict[str, Any] = {"mode": "value-panel", "overall": overall}
+    if by_phase:
+        out["by_phase"] = by_phase
+    out["formula"] = "noise_corrected_mse = mean((v - p_hat)^2) - mean(s^2 / R)"
+    return out
+
+
 def format_markdown(data: Dict[str, Any]) -> str:
     mode = data["mode"]
     lines = [f"## Evaluation Statistical Report (`{mode}`)", ""]
     for k, v in data.items():
         if k == "mode":
             continue
-        lines.append(f"- **{k}**: `{v}`")
+        if isinstance(v, dict):
+            lines.append(f"### {k}")
+            for sk, sv in v.items():
+                lines.append(f"- **{sk}**: `{sv}`")
+        else:
+            lines.append(f"- **{k}**: `{v}`")
     return "\n".join(lines)
 
 
@@ -311,6 +468,18 @@ def main() -> int:
     p_sp.add_argument("--alpha", type=float, default=0.05)
     p_sp.add_argument("--beta", type=float, default=0.05)
 
+    p_rr = sub.add_parser("reuse-ratio", help="Compute effective self-play sample reuse ratio to diagnose value memorization.")
+    p_rr.add_argument("--games-per-gen", type=int, required=True)
+    p_rr.add_argument("--decisions-per-game", type=float, required=True)
+    p_rr.add_argument("--window-gens", type=int, default=20)
+    p_rr.add_argument("--steps-per-gen", type=int, required=True)
+    p_rr.add_argument("--batch-size", type=int, required=True)
+
+    p_vp = sub.add_parser("value-panel", help="Compute unbiased noise-corrected value MSE from a multi-replay JSONL panel.")
+    p_vp.add_argument("--input", required=True, help="JSONL file with {v, replays, [phase], [v_base]} rows.")
+    p_vp.add_argument("--bootstrap", type=int, default=1000, help="Bootstrap iterations for paired CI (default 1000).")
+    p_vp.add_argument("--seed", type=int, default=42)
+
     args = parser.parse_args()
 
     if args.cmd == "sample-size":
@@ -345,7 +514,7 @@ def main() -> int:
             )
         else:
             parser.error("Provide either (--wins and --losses) OR (--games, --mean-diff, and --std-diff).")
-    else:
+    elif args.cmd == "sprt":
         out = calc_sprt(
             wins=args.wins,
             losses=args.losses,
@@ -354,6 +523,20 @@ def main() -> int:
             elo1=args.elo1,
             alpha=args.alpha,
             beta=args.beta,
+        )
+    elif args.cmd == "reuse-ratio":
+        out = calc_reuse_ratio(
+            games_per_gen=args.games_per_gen,
+            decisions_per_game=args.decisions_per_game,
+            window_gens=args.window_gens,
+            steps_per_gen=args.steps_per_gen,
+            batch_size=args.batch_size,
+        )
+    else:
+        out = analyze_value_panel(
+            panel_path=args.input,
+            bootstrap_iters=args.bootstrap,
+            seed=args.seed,
         )
 
     print(json.dumps(out, indent=2) if args.format == "json" else format_markdown(out))

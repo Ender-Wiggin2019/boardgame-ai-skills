@@ -243,6 +243,43 @@ class TestScripts(unittest.TestCase):
         )
         self.assertEqual(sp["decision"], "ACCEPT_H1_PROMOTE")
 
+        # reuse-ratio: high memorization risk vs healthy
+        rr_high = json.loads(
+            self._run_py(
+                script,
+                ["--format", "json", "reuse-ratio", "--games-per-gen", "500", "--decisions-per-game", "56", "--steps-per-gen", "1000", "--batch-size", "512"],
+            )
+        )
+        self.assertEqual(rr_high["risk_level"], "HIGH_MEMORIZATION_RISK")
+        self.assertGreater(rr_high["lifetime_sample_reuse"], 15.0)
+
+        rr_ok = json.loads(
+            self._run_py(
+                script,
+                ["--format", "json", "reuse-ratio", "--games-per-gen", "3000", "--decisions-per-game", "56", "--steps-per-gen", "1000", "--batch-size", "512"],
+            )
+        )
+        self.assertEqual(rr_ok["risk_level"], "HEALTHY")
+
+        # value-panel: verify unbiased noise subtraction and paired bootstrap verdict
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8") as tmp:
+            for i in range(40):
+                # True p = 0.5; replays oscillate so s^2/R > 0; candidate predicts 0.5, baseline predicts 0.1
+                replays = [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0] if i % 2 == 0 else [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+                row = {"v": 0.5, "v_base": 0.1, "replays": replays, "phase": "early" if i < 20 else "late"}
+                tmp.write(json.dumps(row) + "\n")
+            panel_file = Path(tmp.name)
+        try:
+            vp = json.loads(self._run_py(script, ["--format", "json", "value-panel", "--input", str(panel_file)]))
+            self.assertGreater(vp["overall"]["noise_correction"], 0.0)
+            self.assertLess(vp["overall"]["noise_corrected_mse"], vp["overall"]["raw_mse"])
+            self.assertEqual(vp["overall"]["verdict"], "BETTER")
+            self.assertIn("early", vp["by_phase"])
+            self.assertIn("late", vp["by_phase"])
+        finally:
+            panel_file.unlink(missing_ok=True)
+
     def test_throughput_budget(self) -> None:
         script = SKILLS_DIR / "boardgame-ai-trainer" / "scripts" / "throughput_budget.py"
         tb = json.loads(

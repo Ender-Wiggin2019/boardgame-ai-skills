@@ -52,7 +52,7 @@ Read [roadmap-milestones.md](./references/roadmap-milestones.md) and adapt the f
 
 Do not guess sample sizes or run durations—run the bundled calculators:
 
-1. **Evaluation sample size, CI, and SPRT**:
+1. **Evaluation sample size, CI, SPRT, sample reuse, and noise-corrected value panel**:
 
 ```bash
 # Required paired seat-rotated games to detect +0.03 win-share in a 4-player game
@@ -63,6 +63,12 @@ python3 ./scripts/eval_power.py analyze --players 4 --games 1700 --mean-diff 0.0
 
 # Sequential Probability Ratio Test for fast promotion gating
 python3 ./scripts/eval_power.py sprt --wins 185 --losses 130 --draws 25 --elo0 0 --elo1 25
+
+# Check self-play sample reuse ratio to prevent value-head memorization
+python3 ./scripts/eval_power.py reuse-ratio --games-per-gen 3000 --decisions-per-game 56 --steps-per-gen 1000 --batch-size 512
+
+# Unbiased noise-corrected value MSE over an R>=16 reshuffled replay panel
+python3 ./scripts/eval_power.py value-panel --input panel.jsonl
 ```
 
 2. **Throughput & storage budget**:
