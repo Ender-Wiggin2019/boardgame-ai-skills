@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Deterministic board game AI stack recommender and blueprint generator.
+"""Deterministic, priority-ranked board game AI stack recommender and blueprint generator.
 
-Maps a structured game profile, hardware compute tier, and data/engine status
-into a concrete complexity tier (T0-T4B), engine integration pattern, primary
-and ceiling training methodology (including Alpha-Beta/NNUE, KataGo, AlphaZero,
-Gumbel AlphaZero, CMA-ES, GBDT+Search, CFR/DeepCFR/ReBeL, DMC, and PPO/CTDE),
-and emits a handoff-ready ai-blueprint.json or Markdown report.
+Enforces the 4-layer decision funnel (Hard Vetoes -> Target Strength x Time Budget ->
+Data Leverage -> Occam's Razor) to commit to ONE unambiguous primary recipe
+(`selected_recipe_id` + `selected_recipe_section`), concrete P0/P1/P2 rollout staging,
+ranked alternatives with explicit `switch_if` triggers, and explicitly rejected traps.
 
 Zero external dependencies (Python 3.9+ stdlib only).
 """
@@ -25,29 +24,21 @@ def classify_complexity(game: Dict[str, Any]) -> str:
     horizon = game["episode_length"]
     content = game["content_pool_size"]
 
-    # 1. Bluffing / Nash-equilibrium critical imperfect information
-    if info == "bluffing_critical":
+    # Layer 1 structural classifications
+    if info in ("bluffing_critical", "cooperative_hidden"):
         return "T3A"
 
-    # 2. Cooperative hidden info (theory-of-mind conventions)
-    if info == "cooperative_hidden":
-        return "T3A"
-
-    # 3. Massive interacting card/content pools (TCGs, roguelike deck-builders, auto-battlers)
     if content == "massive" or (horizon == "multi_phase_long" and content in ("medium", "massive")):
         return "T4B"
 
-    # 4. Combinatorial card play (multi-card combo plays with hidden hands)
     if branch == "combinatorial" and info in ("heavy_hidden", "mild_hidden") and content in ("none", "small"):
         return "T3B"
 
-    # 5. Perfect-information 2P deterministic abstracts & classics
     if players == 2 and info == "perfect" and stoch == "deterministic" and content == "none":
         if branch in ("tiny", "small") and horizon in ("short", "medium"):
             return "T0"
         return "T1"
 
-    # 6. Heavy Eurogames (complex medium/large content, long horizon, large branching, or heavy hidden)
     if (
         content == "medium"
         or horizon in ("long", "multi_phase_long")
@@ -55,7 +46,6 @@ def classify_complexity(game: Dict[str, Any]) -> str:
     ):
         return "T4A"
 
-    # 7. Light/Mid Euros & family strategy games
     if stoch == "high" or (players >= 3 and info == "heavy_hidden"):
         return "T2B"
     return "T2A"
@@ -71,19 +61,19 @@ def select_engine_pattern(
 
     if existing_engine == "ui_only":
         warnings.append(
-            "UI-only / browser-plugin automation cannot drive RL or MCTS training loops. "
-            "Build a verified headless rules engine first; reserve the UI bridge strictly for "
-            "live inference deployment and replay collection."
+            "HARD VETO: UI-only / browser-plugin automation cannot drive RL or tree-search training. "
+            "Build a verified headless rules engine first (M0); reserve UI bridges strictly for "
+            "live inference deployment and human replay collection."
         )
         if content_pool_size == "massive":
             return (
                 "Pattern D: Declarative Orthogonal IR + Compiled Rust/C++ Kernel "
-                "(with mandatory scenario & live-replay parity gates)",
+                "(mandatory scenario & live-replay parity gates + mutation check)",
                 warnings,
             )
         return (
             "Pattern D: Clean Headless Compiled Engine (Rust/C++) validated against "
-            "rulebook scenarios and external replay snapshots",
+            "committed conformance vectors and mutation-tested parity checks",
             warnings,
         )
 
@@ -97,16 +87,15 @@ def select_engine_pattern(
     if existing_engine == "headless_compiled":
         return (
             "Pattern A: Authoritative Headless Compiled Reuse "
-            "(expose thin GIL-free PyO3/nanobind batch API; zero rule drift)",
+            "(thin GIL-free PyO3/nanobind batch API, or embedded compiled forward pass for <1M-param nets)",
             warnings,
         )
 
     if existing_engine == "headless_script":
-        if complexity_tier in ("T1", "T4A", "T4B") or deployment_target == "browser_wasm":
+        if complexity_tier in ("T1", "T2A", "T4A", "T4B") or deployment_target == "browser_wasm":
             return (
-                "Pattern A -> B: Start on Authoritative Script Engine to validate pipeline & parity, "
-                "then port hot loop to Byte-Identical Rust/C++ Core (keeping script engine as oracle; "
-                "compile Rust core to WASM SIMD if deploying to browser)",
+                "Pattern A -> B: Use Authoritative Script Engine as frozen oracle for rulebook & conformance vectors, "
+                "and port hot loop to Byte-Identical Rust/C++ Core (differential fuzzer + mutation test; WASM SIMD for browser)",
                 warnings,
             )
         return (
@@ -118,7 +107,7 @@ def select_engine_pattern(
     # none_rules_only
     if content_pool_size == "massive":
         warnings.append(
-            "Massive card pools (>250 interacting cards) should never hardcode ad-hoc control flow per card. "
+            "Massive card pools (>250 interacting cards) should never hardcode imperative control flow per card. "
             "Define a declarative orthogonal Card IR compiled to binary and verified by automated scenario suites."
         )
         return (
@@ -127,7 +116,8 @@ def select_engine_pattern(
         )
     if complexity_tier in ("T0", "T2A"):
         return (
-            "Pattern D: Compact Compiled Headless Engine (Rust/C++) with deterministic RNG and rulebook unit tests",
+            "Pattern D: Compact Compiled Headless Engine (Rust/C++) with deterministic RNG, committed conformance vectors, "
+            "and side-to-move symmetry tests",
             warnings,
         )
     return (
@@ -148,9 +138,12 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
     players = int(game["player_count"])
     topology = game["topology"]
     branch = game["branching_factor"]
-    deployment = game.get("deployment_target", "cpu_local")
-    has_live_stats = bool(data.get("has_live_opponent_stats", False))
     info = game["information_model"]
+    target_strength = game.get("target_strength", "expert_competitive")
+    time_budget = game.get("time_budget", "days")
+    deployment = game.get("deployment_target", "cpu_local")
+    round_boundary = bool(game.get("round_boundary_chance", False))
+    has_live_stats = bool(data.get("has_live_opponent_stats", False))
 
     engine_pattern, warnings = select_engine_pattern(
         data["existing_engine"], tier, game["content_pool_size"], deployment
@@ -165,8 +158,8 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
     if players >= 3:
         warnings.append(
             f"{players}-player games have high outcome variance (~0.44 win-share std in 4P). "
-            "Use multi-seat value vectors (not 2P sign-flip), include a mild score-margin term to prevent "
-            "giving up / feeding opponents, and compute required paired seat-rotated eval games with eval_power.py."
+            "Use multi-seat value vectors (never 2P sign-flip), include a mild relative score-margin term, "
+            "and size paired seat-rotated matches with eval_power.py."
         )
 
     if info in ("heavy_hidden", "bluffing_critical", "cooperative_hidden"):
@@ -175,210 +168,746 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
             "Optional hidden state may feed a training-only CTDE critic, never exported to inference."
         )
 
-    # Defaults that get specialized by tier x compute x data
-    archetype_ref = "references/archetypes/heavy-euro-hybrid-rl.md"
+    # Committed single-winner decision fields
+    recipe_id = ""
+    archetype_ref = ""
+    recipe_section = ""
     primary = ""
     ceiling = ""
     cold_start = ""
     model_family = ""
     search_strategy = ""
-    param_budget = "0.5M-3M"
+    param_budget = ""
+    p0: List[str] = []
+    p1: List[str] = []
+    p2: List[str] = []
+    alternatives: List[Dict[str, Any]] = []
+    rejected: List[Dict[str, str]] = []
 
+    is_fast_goal = target_strength in ("casual_bot", "strong_club") or time_budget == "hours"
+
+    # ---------------- T0 ----------------
     if tier == "T0":
+        recipe_id = "T0-AB-BITBOARD"
         archetype_ref = "references/archetypes/classic-search-and-nnue.md"
-        primary = "Minimax + Alpha-Beta Pruning + Transposition Table + Lightweight Heuristic"
-        ceiling = "Lightweight AlphaZero (small ResNet/CNN + MCTS)"
-        cold_start = "Pure search & heuristics (no training data needed)"
-        model_family = "Handcrafted eval (or tiny ResNet <300K params)"
-        search_strategy = "Iterative-deepening Alpha-Beta with Zobrist transposition table"
-        param_budget = "0 (or <300K for lightweight AlphaZero)"
+        recipe_section = "2. Core Engineering Recipe: Alpha-Beta + NNUE"
+        primary = "Bitboard + Iterative-Deepening Alpha-Beta + L3-Fit Transposition Table + Compact Heuristic"
+        ceiling = "Exact Endgame Solver / Retrograde Tablebase"
+        cold_start = "Pure search & handcrafted heuristic (zero training needed)"
+        model_family = "Compact linear heuristic (0 neural params)"
+        search_strategy = "Iterative-deepening Negamax Alpha-Beta + Zobrist TT (sized to L3 cache) + Quiescence"
+        param_budget = "0 params"
+        p0 = [
+            "64/128-bit bitboard engine with make/unmake move and O(1) Zobrist hashing",
+            "Iterative-deepening Negamax Alpha-Beta + L3-fit Transposition Table + move ordering",
+            "Paired opening-book SPRT harness (eval_power.py sprt) + null seat-advantage check",
+        ]
+        p1 = [
+            "Add Quiescence search (if tactical captures exist) and LMR/RFP/FP one tweak at a time via SPRT",
+            "Auto-tune heuristic weights with CMA-ES if manual tuning stalls",
+        ]
+        p2 = [
+            "Exact endgame solver / retrograde tablebase for near-terminal states",
+        ]
+        alternatives = [
+            {
+                "rank": 2,
+                "methodology": "Lightweight AlphaZero (small ResNet + PUCT MCTS)",
+                "switch_if": "You explicitly want a zero-domain-knowledge neural demo and have a GPU for 1-4 hours.",
+            }
+        ]
+        rejected = [
+            {"methodology": "PPO / Large Transformer", "why": "Bitboard search evaluates 1M-50M nodes/sec on CPU; deep RL is orders of magnitude slower and weaker here."},
+        ]
 
+    # ---------------- T1 ----------------
     elif tier == "T1":
         if topology == "grid" and branch in ("medium", "large", "combinatorial"):
-            archetype_ref = "references/archetypes/katago-and-alphazero.md"
-            if compute == "T1_CPU_ONLY":
-                primary = "Alpha-Beta / MCTS + CMA-ES Heuristic Tuning (upgrade to GPU for KataGo)"
-                warnings.append(
-                    "Large-branching spatial perfect-info games strongly favor KataGo, which requires at least a T2 GPU."
-                )
+            if compute == "T1_CPU_ONLY" or is_fast_goal:
+                recipe_id = "T1-GRID-MCTS-CMAES"
+                archetype_ref = "references/archetypes/light-euro-fast-track.md"
+                recipe_section = "2. Track 1: Expectimax / Determinized MCTS + CMA-ES (Zero GPU)"
+                primary = "Compiled MCTS / Alpha-Beta + CMA-ES Heuristic Weight Optimization"
+                ceiling = "KataGo Paradigm (requires upgrading to T2+ GPU)"
+                cold_start = "Domain pattern/connectivity heuristic tuned via CMA-ES on CPU"
+                model_family = "Compact parameterized heuristic (<50 weights)"
+                search_strategy = "Compiled UCT/RAVE MCTS (or Alpha-Beta on smaller boards)"
+                param_budget = "<50 heuristic weights"
+                p0 = [
+                    "Fast Rust/C++ grid engine with cycle/superko check and zero-allocation playouts",
+                    "10-30 interpretable connectivity/territory features + compiled MCTS",
+                    "Paired seat-swapped CMA-ES optimization loop",
+                ]
+                p1 = [
+                    "Provision a T2+ GPU and migrate directly to the KataGo Paradigm (T1-KATAGO)",
+                ]
+                p2 = [
+                    "WASM or native SIMD binary with Theil-Sen latency budgeting",
+                ]
+                alternatives = [
+                    {
+                        "rank": 2,
+                        "methodology": "KataGo Paradigm (ResNet + Global Pooling + Playout Cap + Aux Heads)",
+                        "switch_if": "You provision at least a single consumer GPU (T2+) and want superhuman play.",
+                    }
+                ]
+                rejected = [
+                    {"methodology": "CPU-only deep CNN self-play", "why": "Large spatial ResNets are bottlenecked by CPU convolution FLOPs; rent a GPU for KataGo instead."},
+                ]
+                warnings.append("Large-branching spatial perfect-info games strongly favor KataGo once a T2+ GPU is available.")
             else:
-                primary = (
-                    "KataGo Paradigm (ResNet/Nested-Bottleneck + Global Pooling + "
-                    "Playout Cap Randomization + Auxiliary Ownership/Score Heads + Policy Target Pruning)"
-                )
-            ceiling = "Distributed KataGo or Gumbel AlphaZero (strong low-sim policy improvement)"
-            cold_start = "Pure Zero self-play with auxiliary score/ownership heads"
-            model_family = "Spatial ResNet + Global Pooling (b6c96 -> b18c384 by GPU tier)"
-            search_strategy = "PUCT MCTS with Playout Cap Randomization & Forced Playouts"
-            param_budget = "1M-20M (scaled to GPU tier)"
+                recipe_id = "T1-KATAGO"
+                archetype_ref = "references/archetypes/katago-and-alphazero.md"
+                recipe_section = "2. Direct KataGo-Class Architecture & Loop (Spatial 2P Games)"
+                primary = "KataGo Paradigm (Spatial ResNet + Global Pooling + Playout Cap Randomization + Auxiliary Ownership/Score Heads)"
+                ceiling = "Distributed KataGo (b18c384+ Nested-Bottleneck) + Multi-Stage LR Step-Down"
+                cold_start = "Pure Zero self-play with Playout Cap + auxiliary ownership & score heads"
+                model_family = "Spatial ResNet + Global Pooling (b6c96 on T2; b18c384+ on T3-T4)"
+                search_strategy = "PUCT MCTS with Playout Cap Randomization (25% full / 75% fast value-only) & Forced Playouts"
+                param_budget = "1M-3M (T2) / 10M-40M (T3-T4)"
+                p0 = [
+                    "Compiled Rust/C++ engine + batched GPU inference server + side-to-move symmetry test",
+                    "ResNet + Global Pooling with Policy + WDL Value + Ownership + Score-Margin heads",
+                    "Playout Cap Randomization + sample-reuse ratio 2x-4x + Fixed Calibrated Anchors (no promotion gate)",
+                ]
+                p1 = [
+                    "Add Forced Playouts & Policy Target Pruning once M2 beats heuristics cleanly",
+                    "Apply staged LR step-down (lr/10 -> lr/100) and widen ResNet only after Value-Headroom Diagnostic",
+                ]
+                p2 = [
+                    "Same-architecture ensemble distillation or high-sim production latency budgeting via Theil-Sen",
+                ]
+                alternatives = [
+                    {
+                        "rank": 2,
+                        "methodology": "Gumbel AlphaZero (Gumbel-Top-k + Sequential Halving)",
+                        "switch_if": "Self-play simulation budget is severely capped at <=200 sims/move (keep root candidates m small, e.g., 4-16).",
+                    }
+                ]
+                rejected = [
+                    {"methodology": "Vanilla AlphaZero (binary win/loss only, no Playout Cap)", "why": "5x-20x lower sample efficiency than KataGo on identical compute."},
+                    {"methodology": "Model-free PPO", "why": "Collapses on deep spatial/tactical reading without tree search."},
+                ]
         else:
+            recipe_id = "T1-NNUE-AB"
             archetype_ref = "references/archetypes/classic-search-and-nnue.md"
-            primary = "Alpha-Beta Pruning + NNUE (incrementally updatable shallow neural net)"
-            ceiling = "Deep Alpha-Beta + large NNUE or Gumbel AlphaZero / KataGo hybrid"
-            cold_start = "Heuristic Alpha-Beta self-play data -> NNUE supervised/TD distillation"
-            model_family = "HalfKP / sparse-feature NNUE (int16 quantized for CPU SIMD)"
-            search_strategy = "Iterative-deepening Alpha-Beta + Quiescence + Late Move Reductions"
+            recipe_section = "2. Core Engineering Recipe: Alpha-Beta + NNUE"
+            primary = "Alpha-Beta Pruning (LMR/RFP/FP + L3-Fit TT) + Incrementally Updatable Quantized NNUE (int16)"
+            ceiling = "Multi-Generation Deep-Search Bootstrapped Large NNUE + Syzygy/Endgame Tablebases"
+            cold_start = "Heuristic Alpha-Beta self-play -> 50% search-eval + 50% terminal-outcome NNUE distillation"
+            model_family = "Sparse-feature incrementally updatable NNUE (int16 SIMD, <1-15M sparse weights)"
+            search_strategy = "Iterative-deepening Negamax Alpha-Beta + Quiescence + LMR + RFP/FP + L3-cache-sized TT"
             param_budget = "0.5M-15M sparse NNUE weights (microsecond CPU eval)"
+            p0 = [
+                "Bitboard make/unmake engine + side-to-move leaf encoding symmetry test (zero root-locked bug)",
+                "Alpha-Beta + L3-fit Transposition Table + Quiescence + MVV-LVA/killer/history move ordering",
+                "Small int16 quantized NNUE distilled on 50% search eval + 50% true outcome (diverse replay pool, Wilson CI / SPRT)",
+            ]
+            p1 = [
+                "Add LMR (exempting forcing tactical moves) + RFP/FP, validating each via equal-time SPRT",
+                "Iterative teacher->student self-play generations while keeping older diverse games in pool & auditing best_epoch/weight_decay",
+            ]
+            p2 = [
+                "SIMD AVX2/NEON/WASM zero-input skipping optimization + endgame tablebase/proof overlay",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "KataGo / Gumbel AlphaZero",
+                    "switch_if": "You have a multi-GPU cluster and prefer zero domain-engineered search/quiescence rules.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Pure PPO / Flat heavy MLP in MCTS", "why": "Cannot match 10-25 ply tactical reading depth of microsecond NNUE Alpha-Beta on equal wall-clock time."},
+            ]
 
+    # ---------------- T2A ----------------
     elif tier == "T2A":
-        archetype_ref = "references/archetypes/light-euro-fast-track.md"
-        if compute == "T1_CPU_ONLY":
+        if is_fast_goal:
+            recipe_id = "T2A-SEARCH-CMAES"
+            archetype_ref = "references/archetypes/light-euro-fast-track.md"
+            recipe_section = "2. Track 1: Expectimax / Determinized MCTS + CMA-ES (Zero GPU)"
+            primary = "Compiled Expectimax / Determinized MCTS + CMA-ES Auto-Tuned Heuristic (Fastest High-ROI)"
+            ceiling = "Tiny Quantized NNUE + Alpha-Beta (2P) or Compact AlphaZero (if later upgrading to superhuman)"
+            cold_start = "10-30 interpretable domain heuristic features tuned via paired CMA-ES on CPU (2-8 hours)"
+            model_family = "Linear/nonlinear parameterized heuristic (<50 params)"
+            search_strategy = "Within-round Alpha-Beta/Expectimax + sampled across-round draws (or Determinized MCTS)"
+            param_budget = "<50 weights"
+            p0 = [
+                "Fast Rust/C++ engine (>10k games/sec random playout) + conformance vectors",
+                "10-30 clean scoring/tempo/penalty features + within-round Alpha-Beta or Expectimax",
+                "Paired duplicate-deal CMA-ES optimization + Wilson CI evaluation",
+            ]
+            p1 = [
+                "Upgrade to Tiny NNUE + Alpha-Beta (2P) or Compact AlphaZero if target strength increases to superhuman",
+            ]
+            p2 = [
+                "WASM compilation + Theil-Sen latency budget tuning",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Tiny Quantized NNUE (<30 KB) + Alpha-Beta (LMR/RFP/FP)",
+                    "switch_if": "Target strength upgrades to expert/superhuman and game is 2P with <=80 branching.",
+                },
+                {
+                    "rank": 3,
+                    "methodology": "Compact AlphaZero (CPU-only or 1 GPU)",
+                    "switch_if": "You want zero handcrafted heuristics or the game is 3-4 players.",
+                },
+            ]
+            rejected = [
+                {"methodology": "Heavy KataGo ResNet / Deep RL", "why": "Massive overkill for a fast hours-budget or casual/club target."},
+            ]
+        elif players == 2 and (round_boundary or branch in ("tiny", "small")):
+            recipe_id = "T2A-NNUE-AB"
+            archetype_ref = "references/archetypes/light-euro-fast-track.md"
+            recipe_section = "2B. Track 1B: Tiny L1/L2-Cache Quantized NNUE + Alpha-Beta (Default #1 for 2P Tactical T2A)"
             primary = (
-                "Expectimax / Determinized MCTS + CMA-ES Heuristic Tuning (fastest: hours) OR "
-                "CPU-Only Compact AlphaZero (compiled Rust/C++ search + forward pass + normalization-free ~500K MLP + "
-                "PyTorch CPU batch SGD, pre-deal boundary stopping & eval memo: 3-7 days)"
+                "Tiny Quantized NNUE (3-layer ~10K-20K params, int16 < 30 KB L1/L2-resident) + "
+                "Alpha-Beta (LMR/RFP/FP + L3-Fit ~4 MB TT) + Pre-Deal Round-Boundary Stopping"
             )
-            ceiling = (
-                "CPU-Only Compact AlphaZero + Training-Only Aux Heads + Conservative Exact Endgame Proof "
-                "+ Two-Pass Past-Boundary Refinement (deploys to Browser WASM at 10k-100k sims)"
+            ceiling = "Multi-Generation Diverse-Pool NNUE Distillation + Exact Endgame Proof + Two-Pass Past-Boundary Refinement"
+            cold_start = "Heuristic Alpha-Beta self-play -> train batch of student NNUEs on 50% search eval + 50% true terminal outcome"
+            model_family = "Shallow 3-layer quantized NNUE (e.g., ~192 -> 64 -> 32 -> 1, ~15K params, int16 < 30 KB)"
+            search_strategy = "Iterative-deepening Negamax Alpha-Beta (side-to-move encoded!) + LMR/RFP/FP + L3-fit 4 MB TT"
+            param_budget = "10K-30K params (<60 KB int16; keep small-fast-deep under equal wall-clock time!)"
+            p0 = [
+                "Compiled Rust/C++ engine with precomputed deterministic round-end scoring features + side-to-move leaf encoding symmetry test",
+                "Alpha-Beta + L3-cache-fit Transposition Table (~4 MB, benchmarked vs 32 MB) + pre-deal round-boundary eval",
+                "Tiny int16 NNUE (~15K params) trained on 50% search eval + 50% true outcome (keep diverse older games in replay pool!)",
+                "Paired mirrored evaluation (600+ games) with Wilson 95% CI & equal-wall-clock time matching",
+            ]
+            p1 = [
+                "Add LMR (exempting forcing scoring moves) + RFP + FP one by one via equal-time SPRT (+300+ Elo typical)",
+                "Audit training logs as pool scales: check best_epoch vs max_epochs, val_loss_slope, and relax legacy weight_decay when samples/param > 100",
+                "Build a simple move-by-move win-rate trace GUI to catch perspective/sawtooth ghost bugs",
+            ]
+            p2 = [
+                "Conservative Exact Endgame Proof overlay (zero-leakage BELOW_LOSS/ABOVE_WIN scoring) & Two-Pass Past-Boundary Refinement",
+                "WASM SIMD zero-input skipping + Theil-Sen latency budgeting",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Compact AlphaZero (Compiled Rust Forward Pass + Normalization-Free 4x256 MLP)",
+                    "switch_if": "Branching factor grows >100, game extends to 3-4 players, or Alpha-Beta move ordering struggles.",
+                },
+                {
+                    "rank": 3,
+                    "methodology": "Expectimax / Determinized MCTS + CMA-ES",
+                    "switch_if": "You only have a few hours and want a fast strong-club baseline without training neural weights.",
+                },
+            ]
+            rejected = [
+                {"methodology": "Heavyweight KataGo ResNet + MCTS + RL", "why": "Orders of magnitude slower per node on compact T2A states; often stalls for months where 10M-node/s NNUE hits superhuman in 1 week on CPU."},
+                {"methodology": "Widening NNUE blindly (64x32 -> 128x32)", "why": "Improves offline val_loss but incurs a 20-45% equal-time speed tax that loses search depth and Elo."},
+                {"methodology": "Pure elite-only replay pruning", "why": "Forgets how to punish off-beat openings and blunders; retaining diverse historical shards wins consistently."},
+            ]
+        elif compute == "T1_CPU_ONLY":
+            recipe_id = "T2A-CPU-AZ"
+            archetype_ref = "references/archetypes/light-euro-fast-track.md"
+            recipe_section = "3. Track 2A & 2B: Compact AlphaZero (CPU-Only or Single GPU)"
+            primary = (
+                "CPU-Only Compact AlphaZero (Compiled Rust/C++ Search + Forward Pass + "
+                "Normalization-Free 4x256 MLP + PyTorch CPU Batch SGD + Per-Game Eval Memo)"
             )
-            cold_start = "Domain heuristic tuned via CMA-ES (hours) or Pure Zero self-play on compiled Rust engine (low sample-reuse ratio ~3x)"
-            model_family = "Parameterized heuristic (<50 params) OR normalization-free residual MLP (4x256, ~500K-700K params)"
-            search_strategy = "Expectimax / Determinized MCTS, or Pre-Deal Boundary PUCT + Eval Memo + Endgame Alpha-Beta Proof"
-            param_budget = "<50K params (CMA-ES/GBDT) or ~500K-700K params (CPU-only compiled-forward AlphaZero)"
+            ceiling = "Compact AlphaZero + Training-Only Aux Heads + Step-Down LR + Conservative Exact Endgame Proof + Two-Pass Past-Boundary Refinement"
+            cold_start = "Pure Zero self-play on compiled Rust engine (strictly cap sample-reuse ratio to 2x-4x via eval_power.py reuse-ratio)"
+            model_family = "Normalization-free Residual MLP (4x256, ~500K-700K params, exported with .parity sidecar)"
+            search_strategy = "Pre-Deal Boundary PUCT MCTS + Stateless Tree Layout + Exact Dictionary-Coded Eval Memo"
+            param_budget = "400K-700K params (compiled Rust/WASM zero-skip GEMV)"
+            p0 = [
+                "Dual-engine parity (or compiled Rust engine with committed conformance vectors) + pre_deal_view() boundary eval",
+                "Normalization-free 4x256 MLP + compiled Rust forward pass + PyTorch CPU batched SGD + .parity load check",
+                "Healthy sample-reuse ratio (2x-4x) + per-round fresh MSE checked vs trivial linear score-difference baseline + Fixed Calibrated Anchors",
+            ]
+            p1 = [
+                "Add Exact Per-Game Eval Memo (55-60% call elimination) & column-major zero-input skipping (+35-49% bit-identical speedup)",
+                "Attach Training-Only Auxiliary Heads (final score margin + final board occupancy, stripped on export)",
+                "Add Playout Cap Randomization and staged SGD LR step-downs (lr/10 -> lr/100 -> lr/200)",
+            ]
+            p2 = [
+                "Conservative Exact Endgame Proof overlay + Two-Pass Past-Boundary Refinement (validated via noise-corrected value panel)",
+                "Dedicated lazy WASM Worker + Theil-Sen latency budgeting",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Tiny Quantized NNUE (<30 KB) + Alpha-Beta (LMR/RFP/FP)",
+                    "switch_if": "Game is 2P deterministic-within-round with <=80 branching and you want 10M+ nodes/sec pure CPU speed.",
+                },
+                {
+                    "rank": 3,
+                    "methodology": "Expectimax / MCTS + CMA-ES",
+                    "switch_if": "Time budget drops to <1 day.",
+                },
+            ]
+            rejected = [
+                {"methodology": "Calling PyTorch per MCTS leaf on CPU", "why": "Python/PyTorch dispatch overhead swamps <1M-param forward passes by 10x+."},
+                {"methodology": "Rolling Champions' Pool Elo yardstick", "why": "Selection bias ratchets Elo upward 2x-3x; use Fixed Calibrated Anchors instead."},
+            ]
         else:
+            recipe_id = "T2A-GPU-AZ"
+            archetype_ref = "references/archetypes/light-euro-fast-track.md"
+            recipe_section = "3. Track 2A & 2B: Compact AlphaZero (CPU-Only or Single GPU)"
             primary = (
-                "Lightweight AlphaZero / Gumbel AlphaZero with KataGo-style Playout Cap Randomization, "
-                "Pre-Deal Round-Boundary Stopping, and Training-Only Auxiliary Heads"
+                "Compact GPU AlphaZero (Rust Engine + Batched Inference + Normalization-Free MLP + "
+                "Playout Cap Randomization + Training-Only Auxiliary Heads)"
             )
-            ceiling = (
-                "PUCT AlphaZero + Step-Down LR + Conservative Exact Endgame Proof + Two-Pass Past-Boundary Refinement "
-                "(or Compact Entity Transformer + Multi-Seat IS-MCTS for 3-4P)"
-            )
-            cold_start = "Pure Zero self-play on fast Rust/C++ engine (control sample-reuse ratio <=4x)"
-            model_family = "Normalization-free Residual MLP (4x256, ~600K params) or small ResNet/Entity Net (<1M params)"
-            search_strategy = "Pre-Deal Boundary PUCT (or Gumbel at <=200 sims with small m) + Per-Game Eval Memo"
+            ceiling = "Compact AlphaZero / Entity Net + Step-Down LR + Conservative Endgame Proof + Two-Pass Past-Boundary Refinement"
+            cold_start = "Pure Zero self-play on fast Rust/C++ engine (sample-reuse ratio 2x-4x, no promotion gate)"
+            model_family = "Normalization-free Residual MLP (4x256, ~600K params) or compact Entity Net (<1M params)"
+            search_strategy = "Pre-Deal Boundary PUCT MCTS (or Gumbel ONLY if self-play sims <=200 with small m) + Eval Memo"
             param_budget = "0.3M-1.5M params"
+            p0 = [
+                "Fast Rust/C++ engine + batched GPU inference (or compiled Rust forward for <=600K MLP) + side-to-move symmetry test",
+                "Playout Cap Randomization (25% full / 75% fast value-only) + sample-reuse ratio 2x-4x + Fixed Calibrated Anchors",
+                "Multi-seat value vector + score-margin term (if 3-4P) or pre_deal_view() boundary loss (if round-based)",
+            ]
+            p1 = [
+                "Add Training-Only Auxiliary Heads + Exact Per-Game Eval Memo + Staged LR Step-Downs",
+                "Run Noise-Corrected Value Panel (`eval_power.py value-panel`) before considering Entity Transformer upgrade",
+            ]
+            p2 = [
+                "Conservative Exact Endgame Proof + Two-Pass Past-Boundary Refinement + WASM SIMD export",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Tiny Quantized NNUE (<30 KB) + Alpha-Beta (LMR/RFP/FP)",
+                    "switch_if": "Game is 2P deterministic-within-round with <=80 branching and you want ultra-fast pure-CPU inference.",
+                },
+                {
+                    "rank": 3,
+                    "methodology": "Gumbel AlphaZero (m=4-16)",
+                    "switch_if": "Self-play simulation budget must stay <=200 sims/move.",
+                },
+            ]
+            rejected = [
+                {"methodology": "Gumbel search at >=1,000 simulations", "why": "PUCT outperforms Gumbel by ~50+ Elo once budgets reach 1,000+ sims."},
+                {"methodology": "Large 10M+ Transformer on Day 1", "why": "Slows self-play 5x-10x on compact states with no proven ceiling gain."},
+            ]
 
+    # ---------------- T2B ----------------
     elif tier == "T2B":
-        archetype_ref = "references/archetypes/light-euro-fast-track.md"
-        if compute == "T1_CPU_ONLY":
-            primary = "Shallow Sampled-World Lookahead + CMA-ES / GBDT Value Estimator"
-            cold_start = "Heuristic rollouts -> offline GBDT value fit"
-            model_family = "GBDT (<=500 trees, depth 4) or tuned heuristic"
-            search_strategy = "Shallow 1-2 turn sampled-world lookahead"
+        if compute == "T1_CPU_ONLY" or is_fast_goal:
+            recipe_id = "T2B-CPU-LOOKAHEAD-GBDT"
+            archetype_ref = "references/archetypes/light-euro-fast-track.md"
+            recipe_section = "2. Track 1: Expectimax / Determinized MCTS + CMA-ES (Zero GPU)"
+            primary = "Shallow 1-2 Turn Sampled-World Lookahead + CMA-ES / Offline GBDT Value Estimator"
+            ceiling = "Maskable PPO + CTDE Critic (requires T2+ GPU)"
+            cold_start = "Heuristic rollouts -> offline GBDT residual value fit (or CMA-ES weight tuning)"
+            model_family = "GBDT (<=500 trees, max_depth=4) or tuned linear heuristic"
+            search_strategy = "Shallow 1-2 turn sampled-world lookahead (high dice/draw variance makes deep search noisy)"
             param_budget = "<50K params"
+            p0 = [
+                "Compiled Rust/C++ engine with seeded RNG & viewer-safe public_view",
+                "Shallow 1-2 turn sampled-world lookahead + 15-30 interpretable score/blocking features",
+                "Paired seat-rotated CMA-ES or offline GBDT value fit",
+            ]
+            p1 = ["Provision a T2 GPU and switch to Vectorized Maskable PPO (T2B-MASKABLE-PPO)"]
+            p2 = ["WASM/CPU deployment with latency cap"]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Maskable PPO in Vectorized Environment",
+                    "switch_if": "A consumer GPU (T2+) is available and target strength is expert/superhuman.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Deep Alpha-Beta / deep MCTS", "why": "Heavy dice and hidden-goal variance swamps deep deterministic trees."},
+            ]
         else:
-            primary = "Maskable PPO in Vectorized Environment with Historical Opponent Pool"
-            cold_start = "Pure RL self-play (or brief BC warm-start if verified replays exist)"
-            model_family = "Residual MLP or compact Entity Transformer (0.5M-2M params)"
-            search_strategy = "Greedy policy (optional shallow IS-MCTS with public value head)"
+            recipe_id = "T2B-MASKABLE-PPO"
+            archetype_ref = "references/archetypes/light-euro-fast-track.md"
+            recipe_section = "5. Track 3: Maskable PPO (High-Stochasticity / Multiplayer T2B)"
+            primary = "Vectorized Maskable PPO + Historical Opponent Pool + Multi-Seat Score-Margin Utility"
+            ceiling = "CTDE Privileged-Critic PPO + Selective Shallow IS-MCTS"
+            cold_start = "Pure RL self-play in 64-512 concurrent GIL-free batched envs (or brief BC warm-start if verified replays exist)"
+            model_family = "Residual MLP (256-512 wide) or compact Entity Net (0.5M-2M params)"
+            search_strategy = "Direct greedy policy forward (optional shallow IS-MCTS with public value head)"
             param_budget = "0.5M-2M params"
-        ceiling = "Multi-Seat Value-Vector IS-MCTS AlphaZero or CTDE PPO"
+            p0 = [
+                "GIL-free batched environment (64-512 envs) with exact legal action masks & zero-leakage test",
+                "Maskable PPO (gamma=0.995-1.0, gae_lambda=0.95, clip=0.2) + 20-30% historical opponent pool",
+                "Terminal rank/win-share + mild relative score-margin reward (no permanent dense shaping)",
+            ]
+            p1 = [
+                "Add training-only CTDE Privileged Critic (reads hidden hands/goals to cut gradient variance)",
+                "Upgrade MLP to Entity Transformer only after Value-Headroom Diagnostic",
+            ]
+            p2 = [
+                "Same-architecture ensemble distillation + optional shallow endgame lookahead",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Multi-Seat IS-MCTS AlphaZero",
+                    "switch_if": "Stochasticity is moderate rather than dice-heavy and latency budget permits 50-200 sims/move.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Pure Alpha-Beta", "why": "Cannot handle 3-4 player hidden-goal dice randomness cleanly."},
+            ]
 
+    # ---------------- T3A ----------------
     elif tier == "T3A":
         archetype_ref = "references/archetypes/imperfect-info-and-cards.md"
         if info == "cooperative_hidden":
-            primary = "Off-Belief Learning (OBL) / Other-Play PPO + Bounded Test-Time Belief Search (SPARTA-style)"
-            ceiling = "Multi-Agent OBL + Public Belief Search"
-            cold_start = "Zero self-play with cross-play symmetry breaking (avoid brittle self-play conventions)"
-            model_family = "Recurrent / Entity Transformer policy + belief head"
-            search_strategy = "Exact or particle-filtered public-belief search at test time"
+            recipe_id = "T3A-COOP-OBL"
+            recipe_section = "2. T3A-Coop: Pure Cooperative Hidden-Info Games (e.g., Hanabi)"
+            primary = "Off-Belief Learning (OBL) / Other-Play PPO + Bounded Public-Belief Test-Time Search (SPARTA)"
+            ceiling = "Multi-Level Iterated OBL + Particle-Filtered Belief Search"
+            cold_start = "Zero self-play with explicit symmetry breaking (never naive self-play)"
+            model_family = "Recurrent / Entity Transformer policy + belief head (1M-5M params)"
+            search_strategy = "1-ply test-time public-belief search conditioned on partner blueprint"
             param_budget = "1M-5M params"
+            p0 = [
+                "Headless environment with strict partner-view observability & domain symmetry group definitions",
+                "Other-Play or OBL level-1 PPO training loop",
+                "Evaluate BOTH self-play AND zero-shot cross-play / human-proxy score",
+            ]
+            p1 = ["Iterate OBL belief levels (k=1 -> k=2+) and train calibrated belief model"]
+            p2 = ["Add bounded SPARTA-style test-time public-belief 1-ply search"]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Other-Play Q-Learning / SAD",
+                    "switch_if": "Action space is tiny and compute is tight.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Naive self-play PPO / AlphaZero", "why": "Invents arbitrary brittle secret conventions that collapse to near-zero with human partners."},
+            ]
         else:
-            primary = "MCCFR / DeepCFR (or NFSP / PSRO if action space is large)"
-            ceiling = "ReBeL (Public Belief State MDP value iteration + depth-limited subgame search)"
-            cold_start = "Pure game-theoretic regret minimization (no naive PIMC)"
-            model_family = "Tabular infoset regrets (small games) or Advantage + Strategy MLPs (DeepCFR)"
-            search_strategy = "Depth-limited subgame resolving over public belief states"
-            param_budget = "0.2M-5M params"
+            recipe_id = "T3A-CFR-EQUILIBRIUM"
+            recipe_section = "1. T3A: Bluffing-Critical Games — Why Naive PIMC Fails"
+            primary = (
+                "External-Sampling MCCFR / Discounted CFR (small/medium infosets) -> "
+                "DeepCFR (large unabstracted infosets)"
+                if branch in ("tiny", "small")
+                else "DeepCFR (Neural Advantage + Strategy Networks) for Approximate Nash Equilibrium"
+            )
+            ceiling = "ReBeL (Public Belief State MDP Value Iteration + Depth-Limited Subgame Resolving)"
+            cold_start = "Pure game-theoretic regret minimization (zero human data needed)"
+            model_family = "Tabular infoset regret tables (small) or DeepCFR Advantage/Strategy MLPs (0.2M-5M params)"
+            search_strategy = "Depth-limited subgame resolving over public belief states (PBS)"
+            param_budget = "0 (tabular MCCFR) or 0.2M-5M params (DeepCFR/ReBeL)"
+            p0 = [
+                "Explicit information-set keyed engine (C++/Rust or OpenSpiel) with exact chance probabilities",
+                "MCCFR / Discounted CFR (small games) or DeepCFR (large games)",
+                "Exploitability / Local Best-Response evaluation harness (not just self-play win-rate!)",
+            ]
+            p1 = ["Scale neural regret/strategy capacity or migrate to NFSP/PSRO for multi-player equilibrium"]
+            p2 = ["Depth-limited PBS subgame resolving (ReBeL) at test time"]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "NFSP / PSRO",
+                    "switch_if": "Game has 3+ players or huge continuous/combinatorial action space where CFR traversal is intractable.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Naive Determinized MCTS / PIMC", "why": "HARD VETO: Suffers fatal Strategy Fusion & Non-Locality flaws and is trivially exploited."},
+            ]
             warnings.append(
-                "Bluffing-critical games suffer from Strategy Fusion under naive determinized MCTS. "
-                "Use CFR/DeepCFR/ReBeL rather than standard PIMC."
+                "HARD VETO APPLIED: Bluffing-critical games suffer from Strategy Fusion under naive determinized MCTS. "
+                "Locked to CFR/DeepCFR/ReBeL."
             )
 
+    # ---------------- T3B ----------------
     elif tier == "T3B":
         archetype_ref = "references/archetypes/imperfect-info-and-cards.md"
         if replays in ("medium_thousands", "large_tens_of_thousands"):
-            primary = "Large-Scale Supervised BC/SL Pretraining + Oracle/CTDE Auxiliary Features + PPO Fine-Tuning"
-            cold_start = "Verified human replay SL (whole-game split) -> KL-anchored PPO"
+            recipe_id = "T3B-SL-ORACLE-PPO"
+            recipe_section = "Path B: Abundant Verified Human Replay Corpus (e.g., Mahjong, Bridge) -> SL + Oracle + RL"
+            primary = "Whole-Game-Split Supervised SL/BC Pretraining + CTDE/Oracle Guiding + KL-Anchored PPO"
+            ceiling = "Distributed SL+RL + Selective Late-Game Belief Search"
+            cold_start = "Verified human replay SL pretraining (strict whole-game split)"
+            model_family = "ResNet / Entity Card Encoder (2M-10M params)"
+            search_strategy = "Direct policy forward (optional late-game belief rollouts)"
+            param_budget = "2M-10M params"
+            p0 = [
+                "Authoritative card simulator + verified human replay extractor (whole-game split, zero leakage)",
+                "Supervised SL/BC pretraining to bootstrap card efficiency",
+                "Paired duplicate-deal evaluation harness against SL checkpoint",
+            ]
+            p1 = ["Add CTDE/Oracle privileged critic + KL-anchored PPO fine-tuning on true match/rank payoff"]
+            p2 = ["Selective Monte-Carlo belief rollouts on critical defensive/endgame decisions"]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Deep Monte-Carlo (DMC) Self-Play",
+                    "switch_if": "Human replays turn out noisy or unverified, or legal actions are massive combinatorial card subsets.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Fixed-head AlphaZero MCTS", "why": "Combinatorial card moves explode tree branching and starve search."},
+            ]
         else:
-            primary = "Deep Monte-Carlo (DMC) Self-Play with Parallel Actors (action-in-input Q-network)"
-            cold_start = "Pure Zero DMC self-play (bypasses tree search over combinatorial moves)"
-        ceiling = "SL/DMC Pretraining + Distributed RL (PPO/IMPALA) + Test-Time Belief Search"
-        model_family = "LSTM / ResNet / Entity Card Encoder scoring (state, candidate_action)"
-        search_strategy = "Direct argmax / greedy Q-selection (optional shallow belief rollouts)"
-        param_budget = "1M-10M params"
+            recipe_id = "T3B-DMC"
+            recipe_section = "Path A: No Human Data + Combinatorial Action Explosion -> Deep Monte-Carlo (DMC)"
+            primary = "Deep Monte-Carlo (DMC) Self-Play with Parallel Actors (Action-in-Input Q-Network)"
+            ceiling = "Distributed DMC / IMPALA + Selective Belief Rollouts"
+            cold_start = "Pure Zero DMC self-play (bypasses tree search over combinatorial card plays)"
+            model_family = "LSTM / Entity Card Encoder scoring Q(state, candidate_action) pairs (1M-5M params)"
+            search_strategy = "Direct argmax over legal candidate Q-values (zero tree search needed)"
+            param_budget = "1M-5M params"
+            p0 = [
+                "High-throughput C++/Rust vectorized card simulator enumerating legal card combinations",
+                "Action-in-input Q(s, a) network trained with pure Monte-Carlo terminal returns + parallel actors",
+                "Paired duplicate-deal evaluation + Wilson 95% CI",
+            ]
+            p1 = ["Scale actor throughput, add historical opponent pool, and tune epsilon exploration decay"]
+            p2 = ["Optional lightweight belief-weighted rollouts on critical late-hand turns"]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "SL Pretraining + KL-Anchored PPO",
+                    "switch_if": "You acquire >=5,000 verified high-rank human replays.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Fixed-output-layer AlphaZero MCTS", "why": "Dynamic combinatorial card subsets break fixed action heads and stall MCTS."},
+            ]
 
+    # ---------------- T4A ----------------
     elif tier == "T4A":
         archetype_ref = "references/archetypes/heavy-euro-hybrid-rl.md"
-        if compute == "T1_CPU_ONLY" or (deployment == "browser_wasm" and compute == "T1_CPU_ONLY"):
+        if compute == "T1_CPU_ONLY" or is_fast_goal:
+            recipe_id = "T4A-CPU-LOOKAHEAD-GBDT"
+            recipe_section = "Recipe A: Zero-GPU / Pure-Browser Lookahead + Offline Supervised Micro-Models (T1 CPU)"
             primary = (
-                "Zero-GPU Domain Lookahead (2-Turn / Opening / Continuation / Sampled-World Forecast) + "
-                "Offline Supervised GBDT Residual Value Forest & Tiny-MLP Counterfactual Action Ranker"
+                "Bounded Domain Lookahead (2-Turn / Continuation / Sampled-World Opponent Forecast) + "
+                "Offline GBDT Residual Value Forest & Tiny-MLP Counterfactual Action Ranker"
             )
-            ceiling = "Upgrade to T2 GPU for Entity/Graph Transformer + IS-MCTS or CRN-GRPO"
-            cold_start = "Verified replays or self-play counterfactual exports -> deterministic CPU fit"
-            model_family = "GBDT (HistGradientBoosting, <=500 trees) + tiny 1-hidden-layer MLP (48-64 units, JSON export)"
-            search_strategy = "Bounded 2-turn / continuation / opponent-forecast lookahead in Rust/WASM"
+            ceiling = "Provision T2+ GPU to upgrade to Proposer+CRN-GRPO or Entity/Graph Transformer IS-MCTS"
+            cold_start = "Verified replays or self-play counterfactual exports -> deterministic CPU GBDT/NumPy fit (minutes)"
+            model_family = "GBDT (HistGradientBoosting, <=500 trees, depth 4) + tiny 1-hidden-layer MLP (48-64 units, JSON)"
+            search_strategy = "Bounded 2-turn + continuation + 1-ply opponent forecast inside Rust/WASM"
             param_budget = "<50K params (zero-server browser deployable)"
+            p0 = [
+                "Zero-allocation Rust rules engine with strict public_view & deterministic SplitMix64 sampling",
+                "Interpretable domain heuristic + bounded 2-turn / continuation lookahead + paired native benchmark",
+                "Offline GBDT residual value model (remaining-turns-adjusted target) with whole-game split & embedded verification checks",
+            ]
+            p1 = [
+                "Add tiny 48-64 unit NumPy MLP counterfactual action ranker (same-world listwise cross-entropy)",
+                "Enable 1-ply nested opponent forecast inside sampled worlds; promote strictly on native head-to-head benchmarks",
+            ]
+            p2 = [
+                "Compile Rust engine + JSON micro-models into standalone Browser Web Worker WASM bundle",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Proposer + Same-Seed CRN-GRPO / PPO (Recipe B1/B2)",
+                    "switch_if": "You provision a T2+ GPU and have hundreds+ verified replays.",
+                },
+                {
+                    "rank": 3,
+                    "methodology": "Pure Zero Multi-Seat IS-MCTS AlphaZero (Recipe C)",
+                    "switch_if": "You provision a T2+ GPU, have zero replays, and have 2-4 weeks wall-clock budget.",
+                },
+            ]
+            rejected = [
+                {"methodology": "Deep RL / Neural Self-Play on CPU-only T4A", "why": "HARD VETO: Complex 100-300 card Eurogames cannot converge via deep RL without GPU throughput."},
+            ]
         elif replays in ("small_hundreds", "medium_thousands", "large_tens_of_thousands"):
-            primary = (
-                "Verified Human SL / Hierarchical Action Proposer Cold Start + "
-                "Same-Seed Low-Variance PPO / CRN-GRPO + CTDE Privileged Critic"
-            )
-            ceiling = (
-                "Heterogeneous Graph / Entity Transformer + League Hybrid RL "
-                "(CRN-GRPO + ExIt KL + Stratified SIL) + PUCT MCTS with Distilled Microsecond Opponent Net"
-            )
-            cold_start = "Archetype-balanced BC or 2-level Action Proposer (strict whole-game/seed-group split)"
-            model_family = (
-                "Start with compact MLP/Proposer -> upgrade to Hetero-GNN / Entity Transformer "
-                "(d=128-256, <=3M params on T2)"
-                if topology == "graph"
-                else "Start with compact MLP/Proposer -> upgrade to Entity-Set Transformer + Candidate Attention"
-            )
-            search_strategy = (
-                "Proposer pruning + policy forward (or PUCT IS-MCTS + distilled fast opponent net)"
-            )
+            if topology == "graph":
+                recipe_id = "T4A-GRAPH-HYBRID-RL"
+                recipe_section = "B2. Graph / Network Economic Eurogames: Hetero-GNN + League Hybrid RL + Distilled Fast Opponent"
+                primary = (
+                    "Archetype-Balanced Human SL Cold Start -> Compact MLP/GNN + "
+                    "Same-Seed CRN-GRPO + CTDE Privileged Critic + Multi-Seat Anti-Feeding Utility"
+                )
+                ceiling = "2-Hop Hetero-GNN + Set-Transformer Policy + 45-Bin HL-Gauss Value + League Hybrid RL + PUCT with Distilled FastOppNet"
+                model_family = "M2: Compact MLP/Proposer -> M3: 2-Hop Hetero-GNN + Set-Transformer (<=3M params on T2)"
+                search_strategy = "Greedy/Proposer in M2 -> PUCT IS-MCTS + Distilled Microsecond FastOppNet in M4"
+            else:
+                recipe_id = "T4A-PROPOSER-CRN-PPO"
+                recipe_section = "B1. Large-Branching Prompt Eurogames: Two-Stage Hierarchical Proposer + Same-Seed PPO"
+                primary = (
+                    "2-Level Hierarchical Action Proposer (BC Cold Start) + "
+                    "Same-Seed Group-Relative Hybrid PPO (35% CRN-GRPO + 65% GAE) + KL Anchor"
+                )
+                ceiling = "Entity-Set Transformer + Candidate Self-Attention + Future-Opportunity Forecast Heads + Selective Search"
+                model_family = "M2: 24-dim Proposer + 256-dim Cross-Attention -> M3: Output-Preserving State/Candidate Transformer"
+                search_strategy = "Proposer top-K + full action-family coverage pruning -> policy forward (optional shallow lookahead)"
+            cold_start = "Verified whole-game/seed-group-split human SL/Proposer (undo-filtered!)"
             param_budget = "0.5M-3M params (T2) / 5M-15M (T3)"
+            p0 = [
+                "Authoritative headless engine + undo-filtered replay verifier (whole-game & seed-group split)",
+                "Supervised SL / 2-Level Hierarchical Proposer cold start + zero-privileged-input policy boundary test",
+                "Same-seed multi-trajectory PPO (CRN-GRPO + GAE) with frozen-parent KL anchor & Fixed Calibrated Anchors",
+            ]
+            p1 = [
+                "Add training-only CTDE Privileged Critic & post-game forecast / HL-Gauss value heads (output-preserving zero-init surgery)",
+                "Upgrade to Hetero-GNN / Entity-Set Transformer only after Value-Headroom Diagnostic confirms backbone saturation",
+                "Audit multi-player feeding behavior; include table-mean margin (M_mean) in utility",
+            ]
+            p2 = [
+                "Distill microsecond FastOppNet for PUCT MCTS opponent replies & export WASM SIMD with 1e-6 parity tests",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Pure Zero Multi-Seat IS-MCTS AlphaZero (Recipe C)",
+                    "switch_if": "Human replays prove too small (<100 games), biased, or incompatible with updated rules.",
+                },
+                {
+                    "rank": 3,
+                    "methodology": "Zero-GPU Domain Lookahead + GBDT/Tiny-MLP (Recipe A)",
+                    "switch_if": "You need a working zero-server browser bot in days rather than weeks.",
+                },
+            ]
+            rejected = [
+                {"methodology": "Unanchored online PPO from random weights on huge prompt spaces", "why": "Wastes weeks exploring illegal/degenerate lines when verified human replays already exist."},
+                {"methodology": "Splitting main actions (NN) and sub-prompts (separate heuristics)", "why": "Creates severe search-vs-live divergence; unify all prompts into candidate enumeration."},
+            ]
         else:
+            recipe_id = "T4A-ZERO-ISMCTS"
+            recipe_section = "Recipe C: Pure Zero Self-Play on Single Consumer GPU (T2, No Human Data)"
             primary = (
-                "Pure Zero Multi-Seat IS-MCTS AlphaZero + KataGo-style Playout Cap Randomization "
-                "(25% full search policy+value, 75% fast search value-only) + Score-Margin Utility"
+                "Pure Zero Multi-Seat IS-MCTS AlphaZero + Playout Cap Randomization "
+                "(25% full / 75% fast value-only) + Score-Margin Utility (Start Small MLP -> Entity/Graph Transformer)"
             )
-            ceiling = (
-                "MLP pipeline first -> Value-Headroom Diagnostic -> "
-                "Entity/Graph Transformer (trained from scratch on accumulated self-play buffer) + WASM SIMD deploy"
-            )
-            cold_start = "Pure Zero self-play (skip promotion gating; mix ~30% historical checkpoints)"
-            model_family = "Phase 1: Residual MLP (512x4) -> Phase 2: Entity/Graph Transformer (d=128, 4L, ~1M params)"
-            search_strategy = "Determinized IS-MCTS (PUCT c~0.5, 4-seat value vector + score-margin utility)"
+            ceiling = "Entity/Graph Transformer (bootstrapped on mature MLP buffer) + Distilled FastOppNet + WASM SIMD Deploy"
+            cold_start = "Pure Zero self-play on byte-identical Rust engine + batched GPU inference (no promotion gate; 30% historical seats)"
+            model_family = "M2: Residual MLP (512x4, ~3M params) -> M3: Compact Entity/Graph Transformer (d=128, 4L, ~1M params)"
+            search_strategy = "Determinized IS-MCTS (PUCT c~0.5, N-seat value vector + 0.3x normalized score-margin)"
             param_budget = "1M-3M params (fits 8 GB VRAM)"
+            p0 = [
+                "Authoritative oracle -> byte-identical Rust self-play engine + PyTorch CUDA-Graphs batched inference server (unload idle nets!)",
+                "Residual MLP (512x4) + IS-MCTS (PUCT c=0.5, multi-seat value vector + 0.3x score margin) + Playout Cap (25%/75%)",
+                "No promotion gate (always train latest + 30% historical seats) + Fixed Calibrated Anchors + powered paired matches (eval_power.py)",
+            ]
+            p1 = [
+                "Run Value-Headroom Diagnostic (continuation rollouts vs network R^2, frozen-backbone head-only test)",
+                "Once backbone saturation is proven, switch to Entity/Graph Transformer (~1M params) warm-trained from scratch on mature MLP replay buffer",
+            ]
+            p2 = [
+                "Distill microsecond FastOppNet + JS/Rust WASM SIMD export with 1e-6 numerical parity tests",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Domain Lookahead + Offline GBDT/Tiny-MLP (Recipe A)",
+                    "switch_if": "Time budget is <1 week or GPU is unavailable.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Starting Day 1 with Entity Transformer", "why": "Halves debugging throughput while features and action schemas are still changing."},
+                {"methodology": "Strict AlphaZero promotion gate / PFSP league / 4P Gumbel", "why": "Burns 30-50% wall-clock on noisy 4P outcomes with repeatedly neutral/negative ROI."},
+            ]
 
-    else:  # T4B
+    # ---------------- T4B ----------------
+    else:
         archetype_ref = "references/archetypes/massive-content-ppo-ctde.md"
         if compute == "T1_CPU_ONLY":
-            warnings.append(
-                "T4B massive-content games cannot realistically be trained end-to-end with deep RL on T1 CPU-only hardware. "
-                "Scope down to a curated small card subset, use heuristic/lookahead bots, or provision a T3/T4 GPU host."
-            )
-        if players >= 4 and has_live_stats:
+            recipe_id = "T4B-SCOPED-LOOKAHEAD"
+            recipe_section = "1. Engine Architecture Is Half the Battle"
+            primary = "HARD VETO ON FULL DEEP RL: Scope to Curated Mini-Pool + Tactical Heuristic / Lookahead Bot (Until T3+ GPU Provisioned)"
+            ceiling = "Provision T3/T4 GPU -> Async Segmented PPO + Entity-Set Transformer + CTDE"
+            cold_start = "Declarative Card IR + deterministic tactical heuristic bot"
+            model_family = "Rule-based / lightweight GBDT evaluator on curated card subset"
+            search_strategy = "Bounded 1-turn tactical search / rule bot"
+            param_budget = "<50K params (until GPU available)"
+            p0 = [
+                "Build declarative orthogonal Card IR (or headless binary host) + scenario regression suite",
+                "Implement zero-clone tactical heuristic bot strictly honoring viewer observability",
+                "Benchmark throughput & provision T3 (24 GB+ GPU) or T4 cluster before launching RL",
+            ]
+            p1 = ["Migrate to T4B-SEG-PPO-CTDE or T4B-CALIBRATED-META-PPO once T3/T4 GPU is provisioned"]
+            p2 = ["Selective test-time search on critical encounters"]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Entity-Set Transformer + Async Segmented PPO (T4B-SEG-PPO-CTDE)",
+                    "switch_if": "You provision a T3 workstation GPU (24 GB+ VRAM) or T4 cluster.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Full-content deep RL on CPU-only host", "why": "HARD VETO: 1B+ decision requirements take months/years without GPU throughput."},
+            ]
+            warnings.append("HARD VETO APPLIED: T4B massive-content deep RL is infeasible on T1_CPU_ONLY.")
+        elif players >= 4 and has_live_stats:
+            recipe_id = "T4B-CALIBRATED-META-PPO"
+            recipe_section = "C. Opponent Modeling & Curricula"
             primary = (
-                "Entity Transformer (ID + static + rule-text embeddings) + "
+                "Entity Transformer (ID + Static + RuleText Embeddings) + "
                 "Multi-Stage KL-Anchored PPO against Reality-Calibrated Opponent Libraries"
             )
+            ceiling = "Large Entity Transformer (18M-40M params) + Graded Live-Calibrated Opponent Libraries + Continuous Reality Loop"
             cold_start = "Staged curriculum (simplified rules -> full content -> player view -> graded calibrated opponent libraries)"
-            search_strategy = "Pure policy forward pass (<50ms/decision for real-time turn timers)"
+            model_family = "Entity Transformer + Pointer Head (d=256-384, 6-8L, 8M-20M+ params)"
+            search_strategy = "Pure policy forward pass (<50 ms/decision for real-time turn timers)"
+            param_budget = "8M-20M (T3) / 18M-50M+ (T4)"
+            p0 = [
+                "Declarative/Hook-table Rust simulator + GIL-free BatchEnv + live-game fidelity tests",
+                "Entity Transformer (CardID + StaticAttrs + RuleText_Emb + precomputed public consequences)",
+                "Staged PPO curriculum against human-stat calibrated opponent libraries (hold out exam libraries!)",
+            ]
+            p1 = [
+                "Close the live-game feedback loop: recalibrate opponent libraries turn-by-turn from real lobby opponents",
+                "Use stage-to-stage KL anchoring (~100 iters) across balance patches & library upgrades",
+            ]
+            p2 = [
+                "Fast fp16/compiled inference controller (<50 ms) + continuous live-client telemetry monitoring",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Async Segmented PPO + Dual-Chain GAE (T4B-SEG-PPO-CTDE)",
+                    "switch_if": "Game is 1P/2P or lacks real-world opponent lobby statistics.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Pure insular self-play without live calibration", "why": "Converges to an off-meta equilibrium that loses badly to real human lobby distributions."},
+                {"methodology": "Deep MCTS at inference", "why": "HARD VETO under real-time turn clocks (<100 ms/decision)."},
+            ]
         else:
+            recipe_id = "T4B-SEG-PPO-CTDE"
+            recipe_section = "3. Core Training Recipe: Async Segmented PPO"
             primary = (
-                "Entity-Set Transformer + Dynamic Legal-Candidate Scoring (no fixed action head) + "
-                "Async Segmented PPO + Dual-Chain GAE (tactical vs macro) + CTDE Privileged Critic"
+                "Entity-Set Transformer + Dynamic Legal-Candidate Scoring + "
+                "Async Segmented PPO + Dual-Chain GAE (Tactical vs Macro) + CTDE Privileged Critic"
             )
-            cold_start = "Pure RL with snapshot/stage curriculum (or verified SL warm-start if large replay corpus exists)"
-            search_strategy = "Greedy policy for bulk decisions + selective decision-time search (PIMC / IS-MCTS) on critical turns"
-        ceiling = (
-            "Large Entity Transformer (15M-30M params) + Same-Architecture Ensemble Distillation "
-            "+ Selective Decision-Time Search"
-        )
-        model_family = "Entity-Set Transformer (d=256-384, 6-8L) with precomputed public deterministic previews"
-        param_budget = "5M-20M (T3) / 18M-50M+ (T4)"
+            ceiling = "Entity-Set Transformer (15M-20M params) + Same-Architecture Ensemble Distillation + Selective Decision-Time Search"
+            cold_start = "Pure RL with real-run snapshot curriculum (or verified SL warm-start if large replay corpus exists)"
+            model_family = "Entity-Set Transformer (d=256, 6L, 5M-20M params; cap <=3M on T2) + precomputed public previews"
+            search_strategy = "Greedy policy for bulk turns + selective PIMC / IS-MCTS strictly on critical turns"
+            param_budget = "<=3M scoped (T2) / 5M-20M (T3) / 18M-50M+ (T4)"
+            p0 = [
+                "Authoritative headless binary host (or Declarative Card IR + Rust kernel) + precomputed deterministic public consequences",
+                "Entity-Set Transformer + Dynamic Candidate Scorer + zero-privileged-input policy probe + CTDE Critic",
+                "Async Segmented PPO (~64-step segments + backpressure queue) + Dual-Chain GAE (per-phase intake monitoring & higher macro entropy)",
+            ]
+            p1 = [
+                "Add real-run snapshot curriculum (sharing one network via mode embedding); remove hand-made shaping rewards early",
+                "Use output-preserving (zero-initialized) surgery as observation features & card vocab evolve",
+            ]
+            p2 = [
+                "Same-architecture Ensemble Distillation (breaks post-plateau churn cleanly) + Selective PIMC/IS-MCTS on critical fights/turns",
+            ]
+            alternatives = [
+                {
+                    "rank": 2,
+                    "methodology": "Reality-Calibrated Opponent Library PPO (T4B-CALIBRATED-META-PPO)",
+                    "switch_if": "Game is 4-8P live meta and you collect real opponent board/build statistics.",
+                }
+            ]
+            rejected = [
+                {"methodology": "Full-episode MCTS self-play", "why": "Throughput collapses on 400-1,000 step episodes."},
+                {"methodology": "Distilling sparse noisy search re-picks directly into policy", "why": "Tiny noisy Q-gaps fail to transfer; smooth same-architecture ensemble distillation is far more reliable."},
+            ]
 
-    if compute == "T2_CONSUMER_GPU_OR_MPS" and tier == "T4B":
-        warnings.append(
-            "Running T4B on a single consumer GPU (T2) requires aggressive scoping: restrict card pool/format first, "
-            "cap network to <=3M params, and maximize CPU simulation workers."
-        )
+        if compute == "T2_CONSUMER_GPU_OR_MPS":
+            warnings.append(
+                "Running T4B on a single consumer GPU (T2) requires aggressive scoping: restrict card pool/format first, "
+                "cap network to <=3M params, and maximize CPU simulation workers."
+            )
 
     supplementary_refs: List[str] = []
     if game["content_pool_size"] != "none" or topology == "entity_set":
@@ -386,10 +915,17 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
 
     decision = {
         "complexity_tier": tier,
+        "selected_recipe_id": recipe_id,
         "archetype_reference": archetype_ref,
+        "selected_recipe_section": recipe_section,
         "supplementary_references": supplementary_refs,
         "engine_integration_pattern": engine_pattern,
         "primary_methodology": primary,
+        "p0_day1_stack": p0,
+        "p1_m3_upgrades": p1,
+        "p2_m4_finishers": p2,
+        "ranked_alternatives": alternatives,
+        "explicitly_rejected": rejected,
         "ceiling_methodology": ceiling,
         "cold_start_strategy": cold_start,
         "model_family": model_family,
@@ -399,7 +935,7 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
     }
 
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "game_profile": game,
         "hardware_profile": hw,
         "data_profile": data,
@@ -417,14 +953,17 @@ def format_markdown(bp: Dict[str, Any]) -> str:
         "",
         "## Input Profile",
         f"- **Game**: {g['player_count']}P | info=`{g['information_model']}` | stoch=`{g['stochasticity']}` | "
+        f"round_boundary_chance=`{g.get('round_boundary_chance', False)}` | "
         f"branching=`{g['branching_factor']}` | horizon=`{g['episode_length']}` | content=`{g['content_pool_size']}` | topology=`{g['topology']}`",
-        f"- **Target**: strength=`{g.get('target_strength', 'expert_competitive')}` | deploy=`{g.get('deployment_target', 'cpu_local')}`",
+        f"- **Goal**: target_strength=`{g.get('target_strength', 'expert_competitive')}` | "
+        f"time_budget=`{g.get('time_budget', 'days')}` | deploy=`{g.get('deployment_target', 'cpu_local')}`",
         f"- **Hardware**: `{h['compute_tier']}`",
         f"- **Data & Engine**: existing_engine=`{d['existing_engine']}` | human_replays=`{d['human_replays']}` | live_stats=`{d.get('has_live_opponent_stats', False)}`",
         "",
-        "## Recommended Technical Stack",
+        "## Committed Primary Stack (Priority #1)",
         f"- **Complexity Tier**: `{a['complexity_tier']}`",
-        f"- **Trainer Archetype Recipe**: `{a['archetype_reference']}`",
+        f"- **Selected Recipe ID**: `{a['selected_recipe_id']}`",
+        f"- **Trainer File & Exact Section**: `{a['archetype_reference']}` -> **{a['selected_recipe_section']}**",
         *(
             [f"- **Supplementary Guides**: {', '.join(f'`{r}`' for r in a['supplementary_references'])}"]
             if a.get("supplementary_references")
@@ -432,12 +971,32 @@ def format_markdown(bp: Dict[str, Any]) -> str:
         ),
         f"- **Engine Integration**: {a['engine_integration_pattern']}",
         f"- **Primary Methodology**: {a['primary_methodology']}",
-        f"- **Ceiling Methodology**: {a['ceiling_methodology']}",
         f"- **Cold-Start Strategy**: {a['cold_start_strategy']}",
         f"- **Model Family**: {a['model_family']}",
         f"- **Inference Search**: {a['search_strategy']}",
         f"- **Parameter Budget**: {a['max_param_budget']}",
+        f"- **Ceiling Methodology**: {a['ceiling_methodology']}",
+        "",
+        "## Phased Execution Priority (Do NOT Mix P1/P2 Into Day 1)",
+        "### P0 — Must-Have Day 1 (M0–M2 Baseline)",
+        *[f"- {item}" for item in a["p0_day1_stack"]],
+        "",
+        "### P1 — M3 Upgrades (Add One at a Time After Diagnostic Confirms)",
+        *[f"- {item}" for item in a["p1_m3_upgrades"]],
+        "",
+        "### P2 — M4 Inference Finishers & Post-Plateau Only",
+        *[f"- {item}" for item in a["p2_m4_finishers"]],
     ]
+    if a["ranked_alternatives"]:
+        lines.append("")
+        lines.append("## Ranked Alternatives")
+        for alt in a["ranked_alternatives"]:
+            lines.append(f"- **Priority #{alt['rank']} — {alt['methodology']}**: Switch only if *{alt['switch_if']}*")
+    if a["explicitly_rejected"]:
+        lines.append("")
+        lines.append("## Explicitly Rejected (Do Not Start Here)")
+        for rej in a["explicitly_rejected"]:
+            lines.append(f"- **{rej['methodology']}**: {rej['why']}")
     if a["warnings"]:
         lines.append("")
         lines.append("## Guardrails & Warnings")
@@ -448,7 +1007,7 @@ def format_markdown(bp: Dict[str, Any]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Recommend board game AI stack and generate ai-blueprint.json."
+        description="Recommend ONE unambiguous primary board game AI stack with P0/P1/P2 priorities."
     )
     parser.add_argument("--input", help="Optional JSON file containing game/hardware/data profiles.")
     parser.add_argument("--name", default="Untitled Board Game")
@@ -462,6 +1021,11 @@ def main() -> int:
         "--stochasticity",
         choices=["deterministic", "low", "moderate", "high"],
         default="low",
+    )
+    parser.add_argument(
+        "--round-boundary-chance",
+        action="store_true",
+        help="Game is deterministic within each round and stochastic only at round refill/deal boundaries.",
     )
     parser.add_argument(
         "--branching",
@@ -487,6 +1051,11 @@ def main() -> int:
         "--target-strength",
         choices=["casual_bot", "strong_club", "expert_competitive", "superhuman"],
         default="expert_competitive",
+    )
+    parser.add_argument(
+        "--time-budget",
+        choices=["hours", "days", "weeks"],
+        default="days",
     )
     parser.add_argument(
         "--deployment",
@@ -524,11 +1093,13 @@ def main() -> int:
                 "player_count": args.players,
                 "information_model": args.info,
                 "stochasticity": args.stochasticity,
+                "round_boundary_chance": bool(args.round_boundary_chance),
                 "branching_factor": args.branching,
                 "episode_length": args.horizon,
                 "content_pool_size": args.content,
                 "topology": args.topology,
                 "target_strength": args.target_strength,
+                "time_budget": args.time_budget,
                 "deployment_target": args.deployment,
             },
             "hardware_profile": {

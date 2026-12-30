@@ -2,18 +2,28 @@
 
 **Applies to**: Clean-rule modern tabletop games with 2–4 players, short-to-medium horizons (20–80 turns), moderate action spaces (20–200 legal moves), and localized randomness (bag draws, tile flips, market refills, dice)—such as tile-drafting games (e.g., Azul), gem/card engine builders (e.g., Splendor), spatial tile-laying games (e.g., Cascadia), route-building games (e.g., Ticket to Ride), and dice-resource trading games (e.g., Catan).
 
-> **Core philosophy**: Do not over-engineer T2 games with T4 infrastructure. A crisp Rust/C++ engine (<1,500 LOC) unlocks superhuman or top-club play in **hours to 2 days** on consumer hardware.
+> **Core philosophy**: Do not over-engineer T2 games with T4 or Go-scale infrastructure. A crisp Rust/C++ engine (<1,500 LOC) paired with a cache-friendly evaluator unlocks superhuman or top-club play in **hours to ~1 week** on consumer hardware—often with zero GPU.
+
+### Execution Priority Staging (Applies to Every T2 Track)
+
+| Stage | What Belongs Here | Rule |
+|---|---|---|
+| **P0 — Day 1 (`M0–M2`)** | Fast compiled Rust/C++ engine + conformance vectors; **side-to-move leaf encoding symmetry test** (`V(A,B) + V(B,A) ≈ 0`); ONE committed track below; paired evaluation with Wilson 95% CI & Fixed Calibrated Anchors. | **Stop here until `M2` cleanly beats heuristics.** Do NOT mix P1/P2 tricks into Day 1. |
+| **P1 — M3 Upgrades** | Selective pruning (`LMR` exempting forcing moves, `RFP`, `FP`), `log-audit` hyperparameter check on data scale-up, training-only aux heads, exact per-game eval memo, Playout Cap / staged LR step-down, move-by-move win-rate trace GUI. | Add **one lever at a time**; promote ONLY if equal-wall-clock SPRT says `ACCEPT_H1_PROMOTE`. |
+| **P2 — M4 Finishers** | Conservative exact endgame proof overlay, two-pass past-boundary refinement, WASM SIMD zero-skip GEMV, Theil-Sen latency budgeting. | Inference-only finishers; keep strictly out of core self-play. |
+| **Explicitly Avoid** | Heavy KataGo ResNet+MCTS on compact 2P tactical T2A games; blindly widening search-leaf nets on offline `val_loss`; deleting older replay shards ("Pure Elite Data Trap"); rolling champions' pool Elo yardsticks. | Proven wall-clock traps that slow iteration or weaken play. |
 
 ---
 
-## 1. Choosing Between the Four Fast-Track Recipes
+## 1. Choosing Between the Five Fast-Track Recipes (Priority Order)
 
-| Recipe | Compute Needed | Best Fit Within T2 | Expected Time to Strong Bot |
-|---|---|---|---|
-| **Track 1: Search + CMA-ES Heuristic Tuning** | **T1 CPU-only** | Low-hidden-info tactical/drafting Euros needing a fast baseline | **2–8 hours** |
-| **Track 2A: CPU-Only Compact AlphaZero** | **T1 CPU-only** (4–8 core laptop) | Compact-state T2A games (`<=300` inputs, `<=250` actions) aiming for domain-free expert play & zero-server WASM deploy | **3–7 days** |
-| **Track 2B: GPU Compact AlphaZero / Gumbel AZ** | **T2 Single Consumer GPU** | Public-board / low-stochasticity Euros (T2A) aiming for superhuman play | **6–48 hours** |
-| **Track 3: Maskable PPO (Vectorized Env)** | **T2 Single Consumer GPU** | High-stochasticity, hidden-goal, or 3–4P blocking/dice Euros (T2B: route/dice games) | **12–72 hours** |
+| Recipe | Priority / Default Role | Compute Needed | Best Fit Within T2 | Expected Time to Strong Bot |
+|---|---|---|---|---|
+| **Track 1B: Tiny L1/L2-Cache Quantized NNUE + Alpha-Beta** | **Default #1** (2P Tactical T2A -> Expert/Superhuman) | **T1 CPU-only** (multi-core laptop) | 2P deterministic-within-round / `<=80` branching tactical Euros (`round_boundary_chance=true`) | **3–7 days (zero GPU)** |
+| **Track 1A: Search + CMA-ES Heuristic Tuning** | **Default #1** (`hours` budget or `casual_bot`/`strong_club`) | **T1 CPU-only** | Low-hidden-info tactical/drafting Euros needing a fast baseline in hours | **2–8 hours** |
+| **Track 2A: CPU-Only Compact AlphaZero** | **Default #1** (3–4P / larger-branching T2A on CPU-only) | **T1 CPU-only** (4–8 core laptop) | Compact-state T2A (`<=300` inputs, `<=250` actions) wanting zero handcrafted eval or 3–4P play | **3–7 days** |
+| **Track 2B: GPU Compact AlphaZero / Gumbel AZ** | **Default #1** (3–4P / larger-branching T2A on GPU) | **T2 Single Consumer GPU** | 3–4P or higher-branching public-board Euros (T2A) aiming for superhuman play | **6–48 hours** |
+| **Track 3: Maskable PPO (Vectorized Env)** | **Default #1** (T2B High-Stochasticity / Dice / Hidden-Goal) | **T2 Single Consumer GPU** | Dice-heavy, hidden-goal, or 3–4P blocking/trading Euros (T2B) | **12–72 hours** |
 
 ---
 
@@ -23,13 +33,64 @@
 2. **Compact Heuristic Evaluation (10–30 interpretable features)**:
    - Immediate score + end-game bonus progress (row/column/set completion potential).
    - Engine efficiency (cost discounts, income rate, action economy, flexibility).
-   - Penalty/risk terms (overflow/floor penalties, blocked slots, tempo remaining until endgame trigger).
+   - Penalty/risk terms (overflow/excess penalties, blocked slots, tempo remaining until endgame trigger).
 3. **Search Backbone**:
-   - **Within-round deterministic phase** (e.g., tile-drafting after factories are revealed): run **Alpha-Beta / Expectimax** to round end! Often the entire remaining round fits cleanly in a shallow exact search.
+   - **Within-round deterministic phase** (e.g., drafting after shared market offers are revealed): run **Alpha-Beta / Expectimax** to round end! Often the entire remaining round fits cleanly in a shallow exact search.
    - **Across-round stochastic transitions** (bag draws / card reveals): use **Expectimax** (sampling K=4–16 representative draws) or **Determinized MCTS** with a chance-node branching cap.
 4. **Automated Weight Optimization (CMA-ES)**:
    - Parameterize your 10–30 heuristic weights as a real vector `theta`.
    - Optimize `theta` via **CMA-ES** (or evolutionary tournament) using paired duplicate-deal matches against a rotating hall-of-fame pool of past elites.
+
+---
+
+## 2B. Track 1B: Tiny L1/L2-Cache Quantized NNUE + Alpha-Beta (Default #1 for 2P Tactical T2A)
+
+*Why this beats the "Go-Hammer" trap*: On 2-player tactical modern Eurogames that are deterministic within a round with moderate branching (`<=80` moves), copying a heavyweight Go-style ResNet + MCTS + RL pipeline burns weeks on GPU overhead and frequently stalls. A **tiny CPU-cache-resident quantized NNUE paired with selective Alpha-Beta** evaluates **10M–13.5M nodes/sec on a consumer laptop CPU (zero GPU)** and reaches superhuman play in **~1 week**.
+
+### 1. Tiny L1/L2-Cache-Resident Network (`<30 KB int16`)
+- **Feature Vector (~150–250 floats/ints)**: Encode structured public board state + **engine-precomputed deterministic round-end scoring projections** (immediate score deltas, pending penalty totals, completion progress, remaining pool counts)—strictly from the **`side_to_move`** perspective (`[STM_features, OPP_features, shared_public_features]`).
+- **Topology**: Keep it intentionally tiny so the **entire parameter set fits inside CPU L1/L2 cache**:
+  - Example sweet spot: `~192 -> 64 -> 32 -> 1` (**~14K–20K params**, `<30–40 KB` quantized to `int16`).
+  - Use clipped ReLU (`CReLU`/`SCReLU`), SIMD vectorization (`AVX2` / `NEON` / `WASM SIMD`), and zero-input skipping on sparse input slots.
+- **Equal-Wall-Clock Sizing Law ("Small-Fast-Deep Beats Big-Slow-Shallow")**:
+  - Do **NOT** scale the leaf network up (e.g., `64×32 -> 96×32 -> 128×32`) simply because offline validation MSE decreases.
+  - A wider leaf network imposes a **22%–44% per-node speed tax**, sacrificing ~1 full ply of tactical reading depth and routinely **losing Elo (`-2 to -6+ Elo`) under equal wall-clock time**. Always select search-leaf network width strictly by **equal-wall-clock head-to-head SPRT**, never by offline `val_loss` or equal-node tests.
+
+### 2. Mandatory Side-to-Move Leaf Perspective Invariant (Zero-Cost Ghost-Bug Guard)
+- **The Silent Killer**: If training encodes positions from `[STM, OPP]` while `evaluate_leaf()` inside Negamax accidentally encodes from `[ROOT_PLAYER, OPP]`, every odd search ply feeds an inverted, out-of-distribution feature tensor to the network.
+- **Symptom**: A violent **sawtooth win-rate trace** (`50% -> 95% -> 50% -> 95%`) flipping on alternating turns when plotted move-by-move. Fixing this single encoding perspective bug (always call `encode_stm(state, state.side_to_move())` and negate the scalar if `stm != root_player`) can immediately recover **+70–80 Elo with zero retraining**.
+- **M0 Unit Gate**: Assert `|V(encode_stm(s)) + V(encode_stm(swap_seats(s)))| < 1e-4` on random symmetric states and visually inspect a simple move-by-move win-rate trace GUI before scaling training.
+
+### 3. Cache-Aware Alpha-Beta Search & Selective Pruning (+300–365 Elo Lift)
+Build in strict priority order—verifying each addition under equal wall-clock time:
+1. **P0 — Base Negamax + Iterative Deepening + Round-Boundary Eval**: Stop deterministic tree search cleanly at the pre-deal round boundary (evaluating the deterministic post-round scored state via NNUE, never peeking at hidden future refills).
+2. **P0 — CPU L3-Cache-Fit Transposition Table (TT)**:
+   - **Critical Hardware Trap**: Oversizing the TT (e.g., 32–128 MB) so it spills out of CPU L3 cache converts hot probes into random DRAM misses (~10× slower), yielding `1.00×` or even *negative* net speedup!
+   - Always sweep TT sizes (`2, 4, 8, 16, 32 MB`) on target hardware; compact **~4 MB** L3-resident tables regularly outperform oversized tables dramatically.
+3. **P1 — Selective Chess-Engine Pruning (Add One-by-One via Equal-Time SPRT)**:
+   - **LMR (Late Move Reductions)**: After strong move ordering (TT move -> immediate forcing/scoring moves -> killer/history moves), reduce search depth (e.g., by 2 plies) for late quiet moves and re-search at full depth if the reduced search beats `alpha`. **Crucial rule**: strictly **exempt forcing, high-scoring, or round/game-ending moves** from reduction.
+   - **RFP (Reverse Futility Pruning)**: At shallow depths (`d = 1..2`), prune immediately when `static_eval >= beta + margin * d` (tuned per game's scoring scale).
+   - **FP (Futility Pruning)**: At shallow depths, skip quiet moves whose static eval + margin cannot reach `alpha` (again exempting forcing/scoring moves).
+   - *Expected ROI*: Lifts average equal-time search depth by ~0.8–1.5 plies (e.g., `5.5 -> 6.3+` plies) for **+300–365 Elo** with zero neural retraining.
+
+### 4. Iterative Teacher -> Student Distillation & Data Hygiene
+1. **Generation 0 -> Generation `k` Loop**:
+   - Bootstrap Gen 0 with Heuristic Alpha-Beta self-play (random diverse openings for the first 2–4 plies, then searched play).
+   - In each subsequent generation, generate self-play positions with the current strongest teacher and train a batch of candidate student NNUEs, promoting strictly via paired equal-time matches (600+ games with Wilson 95% CI).
+2. **50/50 Hybrid Target Formula (Breaking the Self-Echo Ceiling)**:
+   - Distilling almost purely from shallow self-search scores (e.g., `94% search_eval + 6% terminal_outcome`) hits an early plateau because the student merely memorizes its teacher's systematic blind spots ("student grading its own homework").
+   - Anchor targets to **~50% search evaluation + ~50% true terminal outcome**:
+     $$y = 0.5 \cdot \sigma(\text{search\_eval} / \tau) + 0.5 \cdot z_{\text{outcome}}$$
+   - Switching from ~94/6 to **50/50** reliably breaks distillation plateaus.
+3. **Keep a Diverse Accumulated Replay Pool (Avoid the "Pure Elite Data Trap")**:
+   - **Do NOT delete older generation shards** to train exclusively on the latest strongest teacher's self-play.
+   - Pure elite-only datasets routinely *lose* head-to-head against mixed multi-generation pools (e.g., 0:3 across seeds): earlier shards preserve off-beat openings, sub-optimal lines, and mistake-punishment positions that top-vs-top self-play never visits—critical for crushing imperfect human opponents.
+4. **Mandatory Training-Log Audit When Scaling Pool Size 5×–10×**:
+   - When a ~15K-param NNUE moves from 200K positions (`~13 samples/param`) to 2.5M+ positions (`~170 samples/param`), overfitting risk drops near zero, and legacy small-data hyperparameters create a **false plateau** (or even negative Elo regression!).
+   - Always run `scripts/eval_power.py log-audit` to check two silent ceilings:
+     - **Premature Cosine Cutoff**: `best_epoch` landing at `22–24 / 24` (`>=88%` of `max_epochs`) with a still-steep negative `val_loss` slope -> double `max_epochs` (`24 -> 48`).
+     - **Legacy Weight-Decay Drag**: `weight_decay = 1e-4` tuned for 200K data strangles a tiny 15K-param net at 2.5M+ samples -> relax to `1e-5`.
+   - Fixing both false-ceiling bugs together has turned `-14 Elo` dips into **+400 to +500+ Elo** breakthroughs on the exact same architecture and dataset.
 
 ---
 

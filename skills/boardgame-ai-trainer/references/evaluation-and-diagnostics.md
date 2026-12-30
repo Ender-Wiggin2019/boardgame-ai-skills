@@ -15,19 +15,25 @@ Rigorous evaluation and systematic root-cause diagnosis separate projects that s
 2. **Use Paired, Seat-Rotated Matches**:
    - Play identical RNG seeds / deals across symmetric seat assignments (e.g., 2P: Candidate plays Seat 0 then Seat 1 on the same seed; 4P: Candidate plays 1 seat vs 3 baselines across all 4 seat rotations, or 1v3 + 3v1 mirrored pairs).
    - Pairing cancels deal/setup luck and shrinks variance dramatically.
-3. **Strict Three-State Verdict**:
+3. **Strict Three-State Verdict & Wilson Score 95% CI (Never Naive Wald CI)**:
    - Report every test strictly as **`BETTER`**, **`WORSE`**, or **`INCONCLUSIVE`** (never say "no effect" when the confidence interval still spans meaningful gains).
-4. **Track Score Margin as a Lower-Variance Secondary Metric**:
+   - For win-rate proportions, always use the **Wilson Score 95% CI** (`scripts/eval_power.py analyze`), **never** the naive Wald interval $\hat{p} \pm z\sqrt{\hat{p}(1-\hat{p})/n}$:
+     $$\text{CI}_{\text{Wilson}} = \frac{\hat{p} + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat{p}(1-\hat{p})}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}}$$
+     Naive Wald collapses to `[100%, 100%]` on a 10/10 win streak (and falsely declares `1/1` significant), whereas Wilson Score honestly reports `[72.25%, 100%]` for 10/10 wins.
+4. **Equal-Wall-Clock Law for Search-Leaf Evaluators**:
+   - Never compare two search-leaf networks (e.g., `64×32` vs `128×32` NNUE, or MLP vs Transformer) strictly by offline `val_loss` or equal node counts. A 20%–45% wider/slower network routinely drops offline `val_loss` while **losing Elo under equal wall-clock time** because it forfeits ~1 ply of search depth. Always run final promotion matches under **equal wall-clock time** on target hardware.
+5. **Track Score Margin as a Lower-Variance Secondary Metric**:
    - In VP-based games, score difference (VP margin) typically has much lower relative variance than binary win/loss and catches regressions earlier.
-5. **Prevent Anchor Saturation, Rolling-Pool Elo Inflation & Peeking Bias**:
+6. **Prevent Anchor Saturation, Rolling-Pool Elo Inflation & Peeking Bias**:
    - **Warning — Rolling Champions' Pool Elo Ratchet Trap**: Do *not* measure long runs by maintaining a rolling pool of "champions" where a new milestone replaces the weakest champion whenever its noisy rating (`+/-7 Elo`) beats it and keeps its entry rating. Selection bias systematically keeps lucky high-rated checkpoints and drops unlucky ones, **inflating the entire Elo scale by 2×–3×** (e.g., reporting +240 Elo when direct head-to-head is +105 Elo, or reporting +30 Elo on a completely flat run). Even jointly refitting all logged pool matches fails to remove this drift because distant checkpoints connect only through biased short chains.
    - **Proven Alternative — Fixed Calibrated Anchors**: Select **3–4 committed milestones** spanning weak-to-strong tiers, lock their relative ratings *once* via a high-precision round-robin (e.g., 4,000 games/pair), and evaluate every future milestone on **fresh unseen seeds** against those fixed anchors with **zero admission or replacement**. When your best checkpoint saturates the top anchor (>85% win-rate), lock a new fixed anchor suite rather than ratcheting continuously.
    - **Verify Proxy Rank Monotonicity**: If milestones are evaluated at a low simulation proxy (e.g., 200 sims) for speed while production ships at high simulations (e.g., 10,000+ sims), periodically run direct high-sim matches between spaced milestones to confirm **zero rank reversals**.
    - **Null Match (Seat-Advantage) Calibration**: Before establishing any fixed win-rate promotion gate (e.g., "must beat benchmark >=60%"), run the **null match** (an identical deterministic player against itself over the exact same seeds). In asymmetric turn-order games, seat advantage alone can split identical players 58%–62%; a threshold below or near the null gates nothing.
    - **No Peeking & Float-Safe Stop Rules**: Never stop an evaluation early when `p < 0.05`—use **SPRT** (`scripts/eval_power.py sprt`) with pre-registered bounds. When automating patience/stopping rules on progress sums or ratings, round comparisons to a fixed precision (e.g., 9 decimal places) so IEEE-754 rounding noise (`1.8899999999999997 < 1.8900000000000001`) never triggers false early halts.
-6. **External Generalization & Stale-by-Design Blunder Corpus**:
+7. **External Generalization, Stale-by-Design Blunder Corpus & Interactive Win-Rate Trace GUI**:
    - Maintain a held-out set of positions from real human play or independent external bots. Self-play agents often stay overconfident on out-of-distribution board states humans reach; monitoring value calibration on external positions catches blind spots early.
    - Maintain a **stale-by-design tactical blunder corpus** (frozen reference evaluations tagged with the commit that produced them). Never auto-regenerate reference values alongside the bot—otherwise every regression scores as a tie against itself.
+   - **Build a Lightweight Move-by-Move Win-Rate Trace GUI as a Debugging Microscope**: Plotting the engine's move-by-move win-rate curve immediately exposes silent "ghost bugs" invisible in aggregate loss logs—most famously a **violent sawtooth curve (`50% -> 95% -> 50% -> 95%`)** on alternating turns caused by a **side-to-move vs root-player leaf-encoding perspective mismatch** (fixing this single bug has recovered **+70–80 Elo with zero retraining**).
 
 ---
 
@@ -67,7 +73,12 @@ Strength Stalled?
   │     ├─ Log per-phase/per-act intake rate (early game vs midgame vs endgame) in async PPO.
   │     └─ Check exploration noise: forced random actions in macro decisions inject huge outcome variance.
   │
-  ├─ 3. HEALTH, OPTIMIZER & LR FLOOR CHECK:
+  ├─ 3. HEALTH, OPTIMIZER, TRAINING-LOG AUDIT & PERSPECTIVE CHECK:
+  │     ├─ Inspect a move-by-move win-rate trace GUI: violent sawtooth flips (`50% -> 95% -> 50%`)
+  │     │  between turns indicate a side-to-move vs root-player leaf encoding bug (+70-80 Elo zero-retrain fix!).
+  │     ├─ Run `eval_power.py log-audit` whenever dataset size grows 5x-10x:
+  │     │    • `best_epoch >= 88% of max_epochs` with negative val slope => PREMATURE COSINE CUTOFF (2x epochs).
+  │     │    • `samples/param >= 50` with legacy `weight_decay >= 5e-5` => OVER-REGULARIZATION (relax 1e-4 -> 1e-5).
   │     ├─ Check gradient norms, weight-displacement ratios, dormant units, policy entropy by decision type.
   │     ├─ On SGD+momentum self-play loops: try stepping LR down cleanly (lr/10 -> lr/100 -> lr/200)
   │     │  while inheriting momentum buffers — often unlocks +150 to +350 Elo after initial convergence!
@@ -99,6 +110,10 @@ Strength Stalled?
 ## 4. Common "Clever Tricks" That Frequently Disappoint (Ablate Carefully)
 
 Before investing weeks into complex add-ons, note that empirical board-game ablations frequently show **neutral or negative wall-clock ROI** for:
+- **Pure Elite-Only Replay Pruning ("Pure Elite Data Trap")**: Deleting earlier self-play generations to train exclusively on the newest top teacher's games repeatedly *weakens* the network (e.g., losing 0:3 against a mixed pool), because it forgets how to punish off-beat openings and suboptimal human blunders.
+- **Widening Search-Leaf Networks on Offline `val_loss` Alone** (e.g., `64×32 -> 128×32` NNUE): Cuts nodes/sec by 20%–45%, sacrifices ~1 full ply of search depth, and loses equal-wall-clock Elo despite lower offline loss.
+- **Oversizing Transposition Tables Past CPU L3 Cache** (e.g., allocating 32–128 MB on a small-L3 laptop CPU): Random DRAM cache misses (~10× slower) can yield `1.00×` or *negative* speedup vs a compact L3-resident ~4 MB table.
+- **Near-Pure Self-Search Distillation Targets** (e.g., `94% search_eval + 6% outcome`): Hits a self-echo ceiling ("student grading its own homework"); blending **50% search eval + 50% true terminal outcome** breaks the plateau.
 - **Strict AlphaZero Promotion Gating** in noisy multiplayer games (burns 30–40% of wall-clock trying to pick a winner amid high variance; training directly on latest weights + periodic fixed-anchor evaluation is faster and smoother).
 - **Rolling Champions' Pools Without Fixed Anchors** (ratchets Elo upward 2×–3× via selection bias).
 - **Symmetry Augmentation Alone as a Fix for Value Memorization** (permuting interchangeable slots fails when remaining board/score state still fingerprints each game; fix sample-reuse ratio first).

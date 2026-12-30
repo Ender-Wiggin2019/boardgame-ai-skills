@@ -35,7 +35,7 @@ Running deep search at every decision of a 400–800 step game is prohibitively 
 |---|---|---|---|
 | **Browser / Web App (Zero Inference Server)** | **Rust Engine + Model compiled to WebAssembly (WASM SIMD)** running inside a **Web Worker** (weights embedded or fetched as gzipped binary/JSON) | Golden fixture check against PyTorch / NumPy (`max abs diff < 1e-5` to `1e-6`) | 5–600 ms (greedy ~5–30 ms; 100-sim MCTS ~200–600 ms) |
 | **Ultra-Light Browser / Mobile** | Pure Rust/TS lookahead + **JSON-exported GBDT trees or tiny 1-hidden-layer MLP** | Embedded 3-sample `verification` block inside every model JSON verified on load | 10–300 ms on CPU, zero server cost |
-| **Desktop / Native Local Engine** | Native Rust/C++ + **int16 quantized NNUE** or **ONNX Runtime / libtorch / candle** | Bit-exact legal move check + float tolerance fixture | <1 ms (NNUE) to 50 ms |
+| **Desktop / Native Local Engine** | Native Rust/C++ + **L1/L2-cache-resident `int16` quantized NNUE (`<30–60 KB`) + L3-fit ~4 MB TT** or **ONNX Runtime / libtorch / candle** | Bit-exact legal move check + side-to-move symmetry check (`V(A,B)+V(B,A)≈0`) + float/int16 parity fixture | <0.1–1 ms (NNUE, 10M+ nodes/s) to 50 ms |
 | **Live Ranked / Online Game Server** | Dedicated worker pool with **explicit CPU/memory quotas**, per-move hard wall-clock budget, safe timeout fallback to fast greedy policy, and strict version handshake | Continuous canary telemetry + live illegal-move/timeout counters | 30–2,000 ms (depends on real-time vs turn-based SLA) |
 
 ### CPU & WASM Forward-Pass Optimizations (Bit-Identical)

@@ -4,6 +4,17 @@
 1. **Direct KataGo-Class Pipeline**: 2-player, zero-sum, spatial/grid perfect-information games with large branching factors and territorial/global scoring (e.g., Go, Hex, Amazons, Havannah, large-board abstracts).
 2. **Transferable KataGo + AlphaZero Recipe**: Modern 2–4 player board games (T2A–T4A) using neural-guided MCTS or IS-MCTS.
 
+### Execution Priority Staging
+
+| Stage | What Belongs Here | Rule |
+|---|---|---|
+| **P0 — Day 1 (`M0–M2`)** | Compiled Rust/C++ engine + batched GPU server + side-to-move symmetry test; ResNet + Global Pooling (`b6c96` on T2) with Policy + WDL + Ownership/Score heads; Playout Cap Randomization; `reuse-ratio` in `2x–4x`; no promotion gate; Fixed Calibrated Anchors. | Land clean high-throughput self-play before adding search tweaks. |
+| **P1 — M3 Upgrades** | Forced Playouts + Policy Target Pruning (ablate in 3–4P!); exact per-game eval memo; staged SGD LR step-down (`lr/10 -> lr/100 -> lr/200`); widen ResNet ONLY after Value-Headroom Diagnostic confirms saturation. | Add one change at a time under powered paired evaluation. |
+| **P2 — M4 Finishers** | Same-architecture ensemble distillation, stateless tree layout, Theil-Sen latency budgeting for production playouts. | Apply post-plateau / deployment only. |
+| **Explicitly Avoid** | **The "Go Hammer" Trap**: forcing heavy KataGo ResNet+MCTS onto compact 2P tactical games (`<=80` branching, non-spatial); Gumbel search at `>=1,000` sims; rolling champions' pool Elo yardsticks; `>=10x` sample reuse. | Switch compact 2P tactical games to `light-euro-fast-track.md` Track 1B (Tiny NNUE + Alpha-Beta). |
+
+> **Avoiding the "Go Hammer" Trap**: KataGo shines on **large-branching spatial/territorial grids** (Go, Hex, large abstracts) where static evaluation requires spatial CNN receptive fields and Alpha-Beta branching explodes. On **compact 2P deterministic-within-round tactical games** (`<=80` moves, non-grid scoring), heavy ResNet+MCTS runs 1,000× fewer nodes/sec than a `<30 KB` L1/L2-cache NNUE + Alpha-Beta engine and frequently stalls for months while the NNUE reaches superhuman play on CPU in ~1 week.
+
 ---
 
 ## 1. Why Choose KataGo Over Vanilla AlphaZero

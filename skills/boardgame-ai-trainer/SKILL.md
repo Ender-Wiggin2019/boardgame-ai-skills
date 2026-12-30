@@ -18,21 +18,29 @@ Respond in the user's language while preserving canonical technical terms (`Kata
 
 ## Workflow
 
-### Step 1: Load or Reconstruct the Architecture Blueprint
+### Step 1: Load or Reconstruct the Committed Architecture Blueprint
 
-1. If an `ai-blueprint.json` exists in the workspace (produced by `boardgame-ai-architect`), read it first.
-2. If no blueprint exists, briefly confirm the game's complexity tier (`T0`–`T4B`), player count, information model, hardware tier, and replay availability (or recommend running `boardgame-ai-architect` first if infrastructure choices are still unsettled).
+1. If an `ai-blueprint.json` exists in the workspace (produced by `boardgame-ai-architect`), read `architecture_decision` **first** and lock onto these exact fields:
+   - `selected_recipe_id` — the single committed recipe ID.
+   - `archetype_reference` + `selected_recipe_section` — the exact file and heading to execute.
+   - `p0_day1_stack` — **ONLY** what to implement during `M0–M2`.
+   - `p1_m3_upgrades` — gated upgrades to add **one at a time** in `M3` after diagnostics confirm.
+   - `p2_m4_finishers` — post-plateau / inference-only finishers reserved strictly for `M4`.
+   - `explicitly_rejected` — do **not** re-open rejected paradigms unless hardware, data, or strength targets change.
+2. If no blueprint exists, run `boardgame-ai-architect` (or its `recommend_stack.py` script) first rather than guessing from a menu of algorithms.
 
-### Step 2: Load Only the Relevant Archetype Recipe
+### Step 2: Jump Straight to the Single Committed Recipe Section (No Menu Wandering)
 
-Follow progressive disclosure—read **only** the 1–2 archetype files that match the blueprint's `archetype_reference`:
+Follow strict progressive disclosure—open **only** the `archetype_reference` file named in `ai-blueprint.json` and jump directly to `selected_recipe_section` (plus its top `P0 / P1 / P2` priority table):
 
 - **T0 / Tactical T1** (Chess, Checkers, Othello, Connect Four): [classic-search-and-nnue.md](./references/archetypes/classic-search-and-nnue.md)
 - **Spatial T1 / Spatial T2** (Go, Hex, large-board abstracts & transferable KataGo techniques): [katago-and-alphazero.md](./references/archetypes/katago-and-alphazero.md)
-- **T2A / T2B Light & Mid Euros** (Azul, Splendor, Cascadia, Ticket to Ride, Catan): [light-euro-fast-track.md](./references/archetypes/light-euro-fast-track.md)
+- **T2A / T2B Light & Mid Euros** (Azul, Splendor, Cascadia, Ticket to Ride, Catan — including Tiny L1/L2-Cache NNUE + Alpha-Beta, CMA-ES, Compact AlphaZero, Maskable PPO): [light-euro-fast-track.md](./references/archetypes/light-euro-fast-track.md)
 - **T3A / T3B Imperfect-Info & Card Games** (Poker, Liar's Dice, Hanabi, Mahjong, Shedding/Trick-Taking): [imperfect-info-and-cards.md](./references/archetypes/imperfect-info-and-cards.md)
 - **T4A Heavy Multi-Player Euros** (Economic network builders, card-and-tile engine builders, multi-resource Euros): [heavy-euro-hybrid-rl.md](./references/archetypes/heavy-euro-hybrid-rl.md)
 - **T4B Massive-Content TCGs, Roguelike Deck-Builders & Auto-Battlers**: [massive-content-ppo-ctde.md](./references/archetypes/massive-content-ppo-ctde.md)
+
+> **Anti-Scope-Creep Rule**: Do **not** implement `P1` or `P2` components (e.g., LMR/RFP/FP, aux heads, entity transformers, two-pass boundary search, exact endgame proofs, ensemble distillation) on Day 1. Land a clean, verified `P0` closed loop (`M0–M2`) first, then promote `P1`/`P2` levers one at a time via statistically powered equal-time tests.
 
 Cross-cutting reference guides:
 - Always keep the cross-game guardrails from [engineering-invariants.md](./references/engineering-invariants.md) active regardless of archetype.
@@ -52,16 +60,17 @@ Read [roadmap-milestones.md](./references/roadmap-milestones.md) and adapt the f
 
 Do not guess sample sizes or run durations—run the bundled calculators:
 
-1. **Evaluation sample size, CI, SPRT, sample reuse, and noise-corrected value panel**:
+1. **Evaluation sample size, Wilson 95% CI, SPRT, sample reuse, value panel, and training-log audit**:
 
 ```bash
 # Required paired seat-rotated games to detect +0.03 win-share in a 4-player game
 python3 ./scripts/eval_power.py sample-size --players 4 --delta 0.03 --paired
 
-# Analyze observed paired results (outputs strict BETTER / WORSE / INCONCLUSIVE verdict)
+# Analyze WDL results using Wilson Score 95% CI (honest even at 10/10 wins) or paired mean-diff
+python3 ./scripts/eval_power.py analyze --players 2 --wins 10 --losses 0
 python3 ./scripts/eval_power.py analyze --players 4 --games 1700 --mean-diff 0.045 --std-diff 0.40
 
-# Sequential Probability Ratio Test for fast promotion gating
+# Sequential Probability Ratio Test for fast equal-time promotion gating
 python3 ./scripts/eval_power.py sprt --wins 185 --losses 130 --draws 25 --elo0 0 --elo1 25
 
 # Check self-play sample reuse ratio to prevent value-head memorization
@@ -69,6 +78,9 @@ python3 ./scripts/eval_power.py reuse-ratio --games-per-gen 3000 --decisions-per
 
 # Unbiased noise-corrected value MSE over an R>=16 reshuffled replay panel
 python3 ./scripts/eval_power.py value-panel --input panel.jsonl
+
+# Audit training logs after scaling dataset size (detects premature cosine cutoff & legacy weight_decay drag)
+python3 ./scripts/eval_power.py log-audit --dataset-size 2600000 --model-params 15000 --max-epochs 24 --best-epoch 23 --final-val-slope -0.002 --weight-decay 1e-4
 ```
 
 2. **Throughput & storage budget**:
@@ -89,7 +101,8 @@ python3 ./scripts/throughput_budget.py \
 ## Validation Checklist
 
 Before closing any training plan or diagnostic turn, confirm:
-- [ ] Every milestone (`M0`–`M4`) has a measurable exit gate—no open-ended "train until good".
-- [ ] Sample sizes for A/B experiments were computed via `eval_power.py`, and verdicts strictly use `BETTER` / `WORSE` / `INCONCLUSIVE`.
-- [ ] Speed/throughput profiling precedes architecture or algorithmic complexity upgrades.
+- [ ] Only ONE committed recipe (`selected_recipe_id` + `selected_recipe_section`) is active, and `M0–M2` contains strictly `P0` components (no premature `P1`/`P2` scope creep).
+- [ ] Every milestone (`M0`–`M4`) has a measurable exit gate—including a **side-to-move perspective symmetry test** for 2P search evaluators—and no open-ended "train until good".
+- [ ] Sample sizes for A/B experiments were computed via `eval_power.py`, WDL confidence intervals use **Wilson Score 95% CI**, search-leaf networks are compared under **equal wall-clock time**, and verdicts strictly use `BETTER` / `WORSE` / `INCONCLUSIVE`.
+- [ ] Speed/throughput profiling and training-log audits (`log-audit` / `reuse-ratio`) precede architecture widening or algorithmic complexity upgrades.
 - [ ] Rejected experiments are documented cleanly and dead feature flags are pruned from the core training loop.

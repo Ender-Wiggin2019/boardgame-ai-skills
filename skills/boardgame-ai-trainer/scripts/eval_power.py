@@ -109,6 +109,16 @@ def calc_sample_size(
     }
 
 
+def wilson_interval(score: float, total: int, z_crit: float) -> tuple[float, float]:
+    """Wilson Score confidence interval — stays calibrated even at 0% or 100% win rates."""
+    p = min(max(score, 0.0), 1.0)
+    z2 = z_crit * z_crit
+    denom = 1.0 + z2 / total
+    center = (p + z2 / (2.0 * total)) / denom
+    half = (z_crit * math.sqrt((p * (1.0 - p) / total) + (z2 / (4.0 * total * total)))) / denom
+    return max(0.0, center - half), min(1.0, center + half)
+
+
 def analyze_wdl(
     wins: int,
     losses: int,
@@ -124,15 +134,18 @@ def analyze_wdl(
     null_p = null_rate if null_rate is not None else (0.5 if players <= 2 else 1.0 / players)
     score = (wins + 0.5 * draws) / total
 
-    # Trinomial variance of score in {0, 0.5, 1}
+    # Empirical trinomial SE (for reporting) and exact score-test SE under H0 (dual to Wilson CI)
     mean_sq = (wins * 1.0 + draws * 0.25) / total
-    var = max(mean_sq - score * score, 1e-12)
-    se = math.sqrt(var / total)
+    emp_var = max(mean_sq - score * score, 0.0)
+    emp_se = math.sqrt(emp_var / total)
     z_crit = norm_ppf(1.0 - alpha / 2.0)
-    ci_lo = score - z_crit * se
-    ci_hi = score + z_crit * se
 
-    z_stat = (score - null_p) / se
+    # Wilson Score CI avoids the Wald collapse to [1.0, 1.0] on 10/10 sweeps or small samples
+    ci_lo, ci_hi = wilson_interval(score, total, z_crit)
+
+    # Binomial score test under H0: exact dual to Wilson CI (prevents 1/1 -> false BETTER)
+    se_null = math.sqrt(max(null_p * (1.0 - null_p), 1e-12) / total)
+    z_stat = (score - null_p) / se_null
     p_val = 2.0 * (1.0 - norm_cdf(abs(z_stat)))
 
     if p_val < alpha and score > null_p:
@@ -151,7 +164,9 @@ def analyze_wdl(
         "score": round(score, 5),
         "null_rate": round(null_p, 5),
         "diff": round(score - null_p, 5),
-        "se": round(se, 5),
+        "se_empirical": round(emp_se, 5),
+        "se_null": round(se_null, 5),
+        "ci_method": "wilson_score",
         "ci_95": [round(ci_lo, 5), round(ci_hi, 5)],
         "z_stat": round(z_stat, 4),
         "p_value": round(p_val, 6),
@@ -415,6 +430,73 @@ def analyze_value_panel(
     return out
 
 
+def audit_training_log(
+    dataset_size: int,
+    model_params: int,
+    max_epochs: int,
+    best_epoch: int,
+    final_val_slope: float,
+    weight_decay: float,
+) -> Dict[str, Any]:
+    """Audit training logs for false ceilings after scaling dataset size (e.g. 5x-10x)."""
+    if dataset_size <= 0 or model_params <= 0 or max_epochs <= 0:
+        raise ValueError("dataset_size, model_params, and max_epochs must be > 0")
+    if not (1 <= best_epoch <= max_epochs):
+        raise ValueError("best_epoch must be in [1, max_epochs]")
+    if weight_decay < 0.0:
+        raise ValueError("weight_decay must be >= 0")
+
+    samples_per_param = dataset_size / model_params
+    best_epoch_ratio = best_epoch / max_epochs
+    flags: List[str] = []
+    recommendations: List[str] = []
+
+    if best_epoch_ratio >= 0.88 and (final_val_slope < -1e-5 or best_epoch == max_epochs):
+        flags.append("PREMATURE_COSINE_CUTOFF")
+        recommendations.append(
+            f"best_epoch ({best_epoch}/{max_epochs} = {best_epoch_ratio:.0%}) sits at the schedule end while "
+            f"val_loss is still falling (slope={final_val_slope}). Double max_epochs (e.g. {max_epochs} -> {max_epochs * 2}) "
+            "before concluding the model hit a capacity ceiling."
+        )
+
+    if samples_per_param >= 50.0 and weight_decay >= 5e-5:
+        flags.append("LEGACY_OVER_REGULARIZATION")
+        suggested_wd = round(weight_decay / 10.0, 8)
+        recommendations.append(
+            f"High data-to-parameter ratio ({samples_per_param:.1f} samples/param) has low overfitting risk, "
+            f"so legacy weight_decay={weight_decay:g} is likely strangling a compact model. "
+            f"Relax weight_decay by 5x-10x (e.g. to {suggested_wd:g}) and verify via equal-time head-to-head play."
+        )
+
+    if samples_per_param < 5.0 and weight_decay < 1e-5:
+        flags.append("LOW_DATA_OVERFIT_RISK")
+        recommendations.append(
+            f"Low data-to-parameter ratio ({samples_per_param:.2f} samples/param) with near-zero weight_decay; "
+            "monitor train vs fresh val MSE and expand diverse self-play data before widening the network."
+        )
+
+    status = "ACTION_REQUIRED" if flags else "HEALTHY"
+    if not recommendations:
+        recommendations.append(
+            "No schedule-cutoff or weight-decay false ceiling detected; verify playing strength via equal-wall-clock paired matches."
+        )
+
+    return {
+        "mode": "log-audit",
+        "dataset_size": dataset_size,
+        "model_params": model_params,
+        "samples_per_param": round(samples_per_param, 2),
+        "max_epochs": max_epochs,
+        "best_epoch": best_epoch,
+        "best_epoch_ratio": round(best_epoch_ratio, 4),
+        "final_val_slope": final_val_slope,
+        "weight_decay": weight_decay,
+        "status": status,
+        "flags": flags,
+        "recommendations": recommendations,
+    }
+
+
 def format_markdown(data: Dict[str, Any]) -> str:
     mode = data["mode"]
     lines = [f"## Evaluation Statistical Report (`{mode}`)", ""]
@@ -480,6 +562,22 @@ def main() -> int:
     p_vp.add_argument("--bootstrap", type=int, default=1000, help="Bootstrap iterations for paired CI (default 1000).")
     p_vp.add_argument("--seed", type=int, default=42)
 
+    p_la = sub.add_parser(
+        "log-audit",
+        help="Audit training logs for premature cosine cutoff and legacy weight_decay drag after scaling data.",
+    )
+    p_la.add_argument("--dataset-size", type=int, required=True, help="Number of training positions in the active pool.")
+    p_la.add_argument("--model-params", type=int, required=True, help="Trainable parameter count of the network.")
+    p_la.add_argument("--max-epochs", type=int, required=True, help="Total scheduled training epochs.")
+    p_la.add_argument("--best-epoch", type=int, required=True, help="Epoch index (1..max_epochs) with best validation loss.")
+    p_la.add_argument(
+        "--final-val-slope",
+        type=float,
+        default=0.0,
+        help="Observed change in validation loss per epoch near schedule end (negative = still improving).",
+    )
+    p_la.add_argument("--weight-decay", type=float, default=0.0, help="Configured L2 weight decay (e.g., 1e-4).")
+
     args = parser.parse_args()
 
     if args.cmd == "sample-size":
@@ -532,11 +630,20 @@ def main() -> int:
             steps_per_gen=args.steps_per_gen,
             batch_size=args.batch_size,
         )
-    else:
+    elif args.cmd == "value-panel":
         out = analyze_value_panel(
             panel_path=args.input,
             bootstrap_iters=args.bootstrap,
             seed=args.seed,
+        )
+    else:
+        out = audit_training_log(
+            dataset_size=args.dataset_size,
+            model_params=args.model_params,
+            max_epochs=args.max_epochs,
+            best_epoch=args.best_epoch,
+            final_val_slope=args.final_val_slope,
+            weight_decay=args.weight_decay,
         )
 
     print(json.dumps(out, indent=2) if args.format == "json" else format_markdown(out))

@@ -16,18 +16,18 @@ All guidance is distilled into **abstract, reusable engineering methodology**—
 
 | Skill | Role | Core Capabilities |
 |---|---|---|
-| **`boardgame-ai-architect`** | Infrastructure, Feasibility & Tech Selection | Probes local hardware (`probe_hardware.py`), audits engine integration & replay quality, enforces policy information boundaries & CTDE, maps game complexity (`T0`–`T4B`) × hardware × data to the optimal technical stack (`recommend_stack.py`), and emits a structured `ai-blueprint.json`. |
-| **`boardgame-ai-trainer`** | Training Methodology, Roadmap & Diagnostics | Consumes `ai-blueprint.json`, loads the matching plug-in archetype recipe (Alpha-Beta/NNUE, **KataGo**, AlphaZero/Gumbel, CMA-ES, GBDT+Search, CFR/DeepCFR/ReBeL, DMC, PPO/CRN-GRPO/CTDE), drives a gated **M0–M4** roadmap, computes paired statistical power & SPRT (`eval_power.py`), budgets wall-clock/storage (`throughput_budget.py`), diagnoses plateaus, and guides distillation & WASM/edge deployment. |
+| **`boardgame-ai-architect`** | Infrastructure, Feasibility & Tech Selection | Probes local hardware (`probe_hardware.py`), audits engine integration & replay quality, enforces policy information boundaries & CTDE, runs a **4-layer priority funnel** (Hard Vetoes → Target Strength × Time Budget → Data Leverage → Occam's Razor) to commit to **ONE unambiguous recipe** (`recommend_stack.py`), and emits `ai-blueprint.json` with `P0 / P1 / P2` rollout staging, ranked alternatives, and explicitly rejected traps. |
+| **`boardgame-ai-trainer`** | Training Methodology, Roadmap & Diagnostics | Consumes `ai-blueprint.json`, jumps directly to the single committed `selected_recipe_section` (Alpha-Beta/NNUE, **KataGo**, Tiny L1/L2-Cache NNUE + LMR/RFP/FP, Compact AlphaZero/Gumbel, CMA-ES, GBDT+Search, CFR/DeepCFR/ReBeL, DMC, PPO/CRN-GRPO/CTDE), enforces `P0`-only Day-1 scope across **M0–M4**, computes paired statistical power, Wilson Score 95% CI, SPRT, `reuse-ratio`, `value-panel`, and `log-audit` (`eval_power.py`), budgets wall-clock/storage (`throughput_budget.py`), diagnoses plateaus, and guides distillation & WASM/edge deployment. |
 
 ---
 
 ## Coverage Across the Complexity Spectrum
 
-- **T0 — Small Perfect-Info Abstracts** (Tic-Tac-Toe, Connect Four, Othello, Checkers): Bitboards, Alpha-Beta + Transposition Tables, or lightweight AlphaZero.
+- **T0 — Small Perfect-Info Abstracts** (Tic-Tac-Toe, Connect Four, Othello, Checkers): Bitboards, Alpha-Beta + L3-Fit Transposition Tables, or lightweight AlphaZero.
 - **T1 — Large Perfect-Info Classics**:
-  - Tactical piece-exchange games (Chess, Xiangqi, Shogi): Alpha-Beta + **NNUE**.
+  - Tactical piece-exchange games (Chess, Xiangqi, Shogi): Alpha-Beta (LMR/RFP/FP + L3-fit TT) + **NNUE** (equal-wall-clock sizing, 50/50 hybrid targets, diverse replay pool).
   - Spatial / large-branching games (Go, Hex, Amazons): **KataGo** paradigm (Global Pooling, Playout Cap Randomization, Auxiliary Ownership/Score Heads, Policy Target Pruning) & **Gumbel AlphaZero**.
-- **T2A / T2B — Light & Mid Modern Eurogames** (Azul, Splendor, Cascadia, Ticket to Ride, Catan): Expectimax/MCTS + **CMA-ES** (zero-GPU), **CPU-only compact AlphaZero** (compiled Rust/C++ forward pass + normalization-free MLP + pre-deal round-boundary stopping + eval memo + conservative exact endgame proof & two-pass past-boundary refinement), GPU AlphaZero/Gumbel with Playout Cap, or vectorized **Maskable PPO**.
+- **T2A / T2B — Light & Mid Modern Eurogames** (Azul, Splendor, Cascadia, Ticket to Ride, Catan): **Tiny L1/L2-Cache Quantized NNUE (`<30 KB int16`, 10M+ nodes/s pure CPU) + Alpha-Beta (LMR/RFP/FP + L3-fit ~4 MB TT)** for 2P tactical Euros; Expectimax/MCTS + **CMA-ES** (`hours` budget); **CPU-only or GPU Compact AlphaZero** (compiled Rust/C++ forward pass + normalization-free MLP + pre-deal round-boundary stopping + eval memo + conservative exact endgame proof & two-pass past-boundary refinement); or vectorized **Maskable PPO**.
 - **T3A / T3B — Imperfect-Info & Combinatorial Card Games**: **MCCFR / DeepCFR / ReBeL** for bluffing-critical games (Poker, Liar's Dice); **OBL / Other-Play + SPARTA** for cooperative hidden-info games (Hanabi); **DMC** or **Large-SL + Oracle/CTDE + PPO** for combinatorial/multi-player card games.
 - **T4A — Heavy Multi-Player Modern Eurogames**: Zero-GPU Domain Lookahead + **GBDT / Tiny-MLP**; **Hierarchical Action Proposer + Same-Seed CRN-GRPO/PPO**; Pure-Zero **IS-MCTS + Playout Cap** (MLP → Entity/Graph Transformer); League Hybrid RL + Distilled Microsecond Opponent Net.
 - **T4B — Massive-Content TCGs, Roguelike Deck-Builders & Auto-Battlers**: Presentation-stripped headless host or **Declarative Orthogonal Card IR**; **Entity-Set Transformer + Dynamic Candidate Scoring**; **Async Segmented PPO + Dual-Chain GAE + CTDE**; **Reality-Calibrated Opponent Libraries**; Ensemble Distillation & Selective Decision-Time Search.
@@ -110,7 +110,7 @@ boardgame-ai-skills/
         ├── SKILL.md
         ├── agents/openai.yaml
         ├── scripts/
-        │   ├── eval_power.py                # Sample-size, paired CI, SPRT, reuse-ratio & noise-corrected value-panel
+        │   ├── eval_power.py                # Sample-size, Wilson 95% CI, SPRT, reuse-ratio, value-panel & log-audit
         │   └── throughput_budget.py         # Wall-clock, Playout Cap & disk estimator
         └── references/
             ├── roadmap-milestones.md

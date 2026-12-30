@@ -102,15 +102,25 @@ class TestScripts(unittest.TestCase):
         script = SKILLS_DIR / "boardgame-ai-architect" / "scripts" / "recommend_stack.py"
 
         cases = [
-            # (expected_tier, keyword_in_primary, cli_args)
+            # (expected_tier, expected_recipe_id, keyword_in_primary, cli_args)
             (
                 "T0",
+                "T0-AB-BITBOARD",
                 "Alpha-Beta",
                 ["--players", "2", "--info", "perfect", "--stochasticity", "deterministic",
                  "--branching", "small", "--horizon", "short", "--content", "none", "--topology", "grid"],
             ),
             (
                 "T1",
+                "T1-GRID-MCTS-CMAES",
+                "CMA-ES",
+                ["--players", "2", "--info", "perfect", "--stochasticity", "deterministic",
+                 "--branching", "large", "--horizon", "long", "--content", "none", "--topology", "grid",
+                 "--compute-tier", "T1_CPU_ONLY"],
+            ),
+            (
+                "T1",
+                "T1-KATAGO",
                 "KataGo",
                 ["--players", "2", "--info", "perfect", "--stochasticity", "deterministic",
                  "--branching", "large", "--horizon", "long", "--content", "none", "--topology", "grid",
@@ -118,6 +128,7 @@ class TestScripts(unittest.TestCase):
             ),
             (
                 "T1",
+                "T1-NNUE-AB",
                 "NNUE",
                 ["--players", "2", "--info", "perfect", "--stochasticity", "deterministic",
                  "--branching", "medium", "--horizon", "long", "--content", "none", "--topology", "hybrid",
@@ -125,20 +136,48 @@ class TestScripts(unittest.TestCase):
             ),
             (
                 "T2A",
+                "T2A-SEARCH-CMAES",
                 "CMA-ES",
                 ["--players", "2", "--info", "mild_hidden", "--stochasticity", "low",
                  "--branching", "small", "--horizon", "short", "--content", "none", "--topology", "grid",
-                 "--compute-tier", "T1_CPU_ONLY"],
+                 "--compute-tier", "T1_CPU_ONLY", "--time-budget", "hours"],
             ),
             (
                 "T2A",
-                "AlphaZero",
+                "T2A-NNUE-AB",
+                "Tiny Quantized NNUE",
                 ["--players", "2", "--info", "mild_hidden", "--stochasticity", "low",
-                 "--branching", "small", "--horizon", "short", "--content", "none", "--topology", "grid",
-                 "--compute-tier", "T2_CONSUMER_GPU_OR_MPS"],
+                 "--round-boundary-chance", "--branching", "small", "--horizon", "short",
+                 "--content", "none", "--topology", "grid", "--compute-tier", "T1_CPU_ONLY",
+                 "--target-strength", "superhuman", "--time-budget", "days"],
+            ),
+            (
+                "T2A",
+                "T2A-CPU-AZ",
+                "CPU-Only Compact AlphaZero",
+                ["--players", "3", "--info", "mild_hidden", "--stochasticity", "low",
+                 "--branching", "medium", "--horizon", "short", "--content", "none", "--topology", "grid",
+                 "--compute-tier", "T1_CPU_ONLY", "--target-strength", "expert_competitive", "--time-budget", "days"],
+            ),
+            (
+                "T2A",
+                "T2A-GPU-AZ",
+                "Compact GPU AlphaZero",
+                ["--players", "4", "--info", "mild_hidden", "--stochasticity", "low",
+                 "--branching", "medium", "--horizon", "short", "--content", "none", "--topology", "grid",
+                 "--compute-tier", "T2_CONSUMER_GPU_OR_MPS", "--target-strength", "expert_competitive", "--time-budget", "days"],
             ),
             (
                 "T2B",
+                "T2B-CPU-LOOKAHEAD-GBDT",
+                "GBDT",
+                ["--players", "4", "--info", "heavy_hidden", "--stochasticity", "high",
+                 "--branching", "small", "--horizon", "medium", "--content", "small", "--topology", "graph",
+                 "--compute-tier", "T1_CPU_ONLY"],
+            ),
+            (
+                "T2B",
+                "T2B-MASKABLE-PPO",
                 "Maskable PPO",
                 ["--players", "4", "--info", "heavy_hidden", "--stochasticity", "high",
                  "--branching", "small", "--horizon", "medium", "--content", "small", "--topology", "graph",
@@ -146,25 +185,37 @@ class TestScripts(unittest.TestCase):
             ),
             (
                 "T3A",
+                "T3A-CFR-EQUILIBRIUM",
                 "CFR",
                 ["--players", "2", "--info", "bluffing_critical", "--stochasticity", "high",
                  "--branching", "medium", "--horizon", "short", "--content", "none", "--topology", "tabular_resource"],
             ),
             (
                 "T3A",
+                "T3A-COOP-OBL",
                 "Off-Belief Learning",
                 ["--players", "4", "--info", "cooperative_hidden", "--stochasticity", "moderate",
                  "--branching", "small", "--horizon", "medium", "--content", "none", "--topology", "entity_set"],
             ),
             (
                 "T3B",
+                "T3B-DMC",
                 "Deep Monte-Carlo",
                 ["--players", "3", "--info", "heavy_hidden", "--stochasticity", "moderate",
                  "--branching", "combinatorial", "--horizon", "medium", "--content", "none", "--topology", "entity_set",
                  "--replays", "none"],
             ),
             (
+                "T3B",
+                "T3B-SL-ORACLE-PPO",
+                "Supervised SL/BC",
+                ["--players", "4", "--info", "heavy_hidden", "--stochasticity", "moderate",
+                 "--branching", "combinatorial", "--horizon", "medium", "--content", "none", "--topology", "entity_set",
+                 "--replays", "large_tens_of_thousands", "--replay-verified"],
+            ),
+            (
                 "T4A",
+                "T4A-CPU-LOOKAHEAD-GBDT",
                 "GBDT",
                 ["--players", "2", "--info", "heavy_hidden", "--stochasticity", "moderate",
                  "--branching", "large", "--horizon", "long", "--content", "medium", "--topology", "hybrid",
@@ -172,6 +223,15 @@ class TestScripts(unittest.TestCase):
             ),
             (
                 "T4A",
+                "T4A-PROPOSER-CRN-PPO",
+                "Hierarchical Action Proposer",
+                ["--players", "2", "--info", "heavy_hidden", "--stochasticity", "moderate",
+                 "--branching", "large", "--horizon", "long", "--content", "medium", "--topology", "hybrid",
+                 "--compute-tier", "T2_CONSUMER_GPU_OR_MPS", "--replays", "small_hundreds"],
+            ),
+            (
+                "T4A",
+                "T4A-GRAPH-HYBRID-RL",
                 "CRN-GRPO",
                 ["--players", "4", "--info", "heavy_hidden", "--stochasticity", "moderate",
                  "--branching", "large", "--horizon", "long", "--content", "medium", "--topology", "graph",
@@ -179,6 +239,7 @@ class TestScripts(unittest.TestCase):
             ),
             (
                 "T4A",
+                "T4A-ZERO-ISMCTS",
                 "Playout Cap",
                 ["--players", "4", "--info", "heavy_hidden", "--stochasticity", "moderate",
                  "--branching", "large", "--horizon", "long", "--content", "medium", "--topology", "graph",
@@ -186,6 +247,15 @@ class TestScripts(unittest.TestCase):
             ),
             (
                 "T4B",
+                "T4B-SCOPED-LOOKAHEAD",
+                "HARD VETO",
+                ["--players", "1", "--info", "heavy_hidden", "--stochasticity", "high",
+                 "--branching", "medium", "--horizon", "multi_phase_long", "--content", "massive", "--topology", "entity_set",
+                 "--compute-tier", "T1_CPU_ONLY"],
+            ),
+            (
+                "T4B",
+                "T4B-CALIBRATED-META-PPO",
                 "Reality-Calibrated",
                 ["--players", "8", "--info", "heavy_hidden", "--stochasticity", "high",
                  "--branching", "large", "--horizon", "long", "--content", "massive", "--topology", "entity_set",
@@ -193,6 +263,7 @@ class TestScripts(unittest.TestCase):
             ),
             (
                 "T4B",
+                "T4B-SEG-PPO-CTDE",
                 "Dual-Chain GAE",
                 ["--players", "1", "--info", "heavy_hidden", "--stochasticity", "high",
                  "--branching", "medium", "--horizon", "multi_phase_long", "--content", "massive", "--topology", "entity_set",
@@ -200,14 +271,32 @@ class TestScripts(unittest.TestCase):
             ),
         ]
 
-        for expected_tier, expected_kw, cli_args in cases:
+        heading_re = re.compile(r"^#{1,6}\s+(.+?)\s*$", re.MULTILINE)
+
+        for expected_tier, expected_recipe_id, expected_kw, cli_args in cases:
             out = self._run_py(script, [*cli_args, "--format", "json"])
             bp = json.loads(out)
+            self.assertEqual(bp["schema_version"], "1.1")
             dec = bp["architecture_decision"]
-            self.assertEqual(dec["complexity_tier"], expected_tier, f"Failed for {cli_args}")
+            self.assertEqual(dec["complexity_tier"], expected_tier, f"Failed tier for {cli_args}")
+            self.assertEqual(dec["selected_recipe_id"], expected_recipe_id, f"Failed recipe_id for {cli_args}")
             self.assertIn(expected_kw, dec["primary_methodology"], f"Missing {expected_kw} for {cli_args}")
+            # Enforce unambiguous single-winner decision (no vague "A OR B" primary stack)
+            self.assertNotIn(" OR ", dec["primary_methodology"], f"Ambiguous OR in primary for {expected_recipe_id}")
+            self.assertTrue(dec["p0_day1_stack"], f"Empty P0 stack for {expected_recipe_id}")
+            self.assertTrue(dec["p1_m3_upgrades"], f"Empty P1 upgrades for {expected_recipe_id}")
+            self.assertTrue(dec["p2_m4_finishers"], f"Empty P2 finishers for {expected_recipe_id}")
+            self.assertTrue(dec["ranked_alternatives"], f"Empty ranked_alternatives for {expected_recipe_id}")
+            self.assertTrue(dec["explicitly_rejected"], f"Empty explicitly_rejected for {expected_recipe_id}")
+
             ref_path = SKILLS_DIR / "boardgame-ai-trainer" / dec["archetype_reference"]
             self.assertTrue(ref_path.exists(), f"Missing archetype ref: {ref_path}")
+            headings = set(heading_re.findall(ref_path.read_text(encoding="utf-8")))
+            self.assertIn(
+                dec["selected_recipe_section"],
+                headings,
+                f"Section {dec['selected_recipe_section']!r} not found verbatim in {ref_path}",
+            )
             for supp in dec.get("supplementary_references", []):
                 supp_path = SKILLS_DIR / "boardgame-ai-trainer" / supp
                 self.assertTrue(supp_path.exists(), f"Missing supplementary ref: {supp_path}")
@@ -229,7 +318,23 @@ class TestScripts(unittest.TestCase):
             self._run_py(script, ["--format", "json", "analyze", "--players", "2", "--wins", "290", "--losses", "210", "--draws", "0"])
         )
         self.assertEqual(an_good["verdict"], "BETTER")
+        self.assertEqual(an_good["ci_method"], "wilson_score")
         self.assertGreater(an_good["elo_diff"], 0)
+
+        # analyze Wilson Score 95% CI on 10/10 wins must NOT collapse to [1.0, 1.0]
+        an_sweep = json.loads(
+            self._run_py(script, ["--format", "json", "analyze", "--players", "2", "--wins", "10", "--losses", "0"])
+        )
+        self.assertEqual(an_sweep["verdict"], "BETTER")
+        self.assertEqual(an_sweep["ci_method"], "wilson_score")
+        self.assertAlmostEqual(an_sweep["ci_95"][0], 0.72247, places=3)
+        self.assertEqual(an_sweep["ci_95"][1], 1.0)
+
+        # analyze 1/1 win must stay INCONCLUSIVE (fixes Wald zero-variance bug)
+        an_one = json.loads(
+            self._run_py(script, ["--format", "json", "analyze", "--players", "2", "--wins", "1", "--losses", "0"])
+        )
+        self.assertEqual(an_one["verdict"], "INCONCLUSIVE")
 
         # analyze INCONCLUSIVE
         an_inc = json.loads(
@@ -260,6 +365,36 @@ class TestScripts(unittest.TestCase):
             )
         )
         self.assertEqual(rr_ok["risk_level"], "HEALTHY")
+
+        # log-audit: flags premature cosine cutoff + legacy over-regularization, then passes once fixed
+        la_bad = json.loads(
+            self._run_py(
+                script,
+                [
+                    "--format", "json", "log-audit",
+                    "--dataset-size", "2600000", "--model-params", "15000",
+                    "--max-epochs", "24", "--best-epoch", "23",
+                    "--final-val-slope", "-0.002", "--weight-decay", "1e-4",
+                ],
+            )
+        )
+        self.assertEqual(la_bad["status"], "ACTION_REQUIRED")
+        self.assertIn("PREMATURE_COSINE_CUTOFF", la_bad["flags"])
+        self.assertIn("LEGACY_OVER_REGULARIZATION", la_bad["flags"])
+
+        la_ok = json.loads(
+            self._run_py(
+                script,
+                [
+                    "--format", "json", "log-audit",
+                    "--dataset-size", "2600000", "--model-params", "15000",
+                    "--max-epochs", "48", "--best-epoch", "34",
+                    "--final-val-slope", "-0.000001", "--weight-decay", "1e-5",
+                ],
+            )
+        )
+        self.assertEqual(la_ok["status"], "HEALTHY")
+        self.assertEqual(la_ok["flags"], [])
 
         # value-panel: verify unbiased noise subtraction and paired bootstrap verdict
         import tempfile

@@ -5,6 +5,15 @@
 - **T3A-Coop (Cooperative Theory-of-Mind)**: Hanabi and communication-constrained cooperative card games.
 - **T3B (Combinatorial Card Play / Multi-Player Trick & Shedding Games)**: Climbing/shedding card games, Mahjong, Bridge, Spades, Hearts, UNO-like games.
 
+### Execution Priority Staging
+
+| Stage | What Belongs Here | Rule |
+|---|---|---|
+| **P0 — Day 1 (`M0–M2`)** | Strict viewer-safe infoset engine + zero-privileged-input test; commit to ONE exact sub-path below (`T3A-CFR` for bluffing, `T3A-COOP-OBL` for cooperative, `T3B-DMC` for zero-data combinatorial cards, `T3B-SL-ORACLE-PPO` for abundant verified replays); proper metric (**Exploitability** for T3A, **Cross-Play** for T3A-Coop, **Paired Duplicate Deals** for T3B). | Never mix PIMC into bluffing games or naive self-play into cooperative hidden-info games. |
+| **P1 — M3 Upgrades** | Neural regret scaling (DeepCFR/NFSP/PSRO for large T3A), iterated OBL belief levels `k=1 -> 2+`, CTDE/Oracle privileged critic + KL-anchored PPO (T3B Path B), parallel actor scaling + opponent pool (T3B Path A). | Confirm M2 baseline beats benchmark before scaling capacity. |
+| **P2 — M4 Finishers** | Depth-limited Public Belief State subgame resolving (`ReBeL`), bounded 1-ply `SPARTA` test-time belief search, selective late-hand belief rollouts. | Inference-only finishers after blueprint policy matures. |
+| **Explicitly Avoid** | Naive determinized MCTS / PIMC on bluffing-critical games (Strategy Fusion); naive self-play on cooperative games (arbitrary secret conventions); fixed-output AlphaZero MCTS on combinatorial card subsets. | Hard theoretical vetoes. |
+
 ---
 
 ## 1. T3A: Bluffing-Critical Games — Why Naive PIMC Fails

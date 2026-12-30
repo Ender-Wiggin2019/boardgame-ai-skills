@@ -2,6 +2,15 @@
 
 **Applies to**: Complex games with **hundreds to thousands of interacting cards/relics/units**, frequent balance patches, extreme episode horizons (400–1,000 decisions across tactical + macro phases), or large simultaneous lobbies (4–8 players) with strict real-time turn timers—such as 1P roguelike deck-builders, 2P competitive TCGs, and 8P auto-battlers.
 
+### Execution Priority Staging
+
+| Stage | What Belongs Here | Rule |
+|---|---|---|
+| **P0 — Day 1 (`M0–M2`)** | Presentation-stripped authoritative host OR Declarative Orthogonal Card IR + scenario parity suite; precomputed deterministic public consequences; Entity-Set Transformer + Dynamic Candidate Scoring + zero-privileged-input probe + CTDE Critic; Async Segmented PPO (~64-step segments) + Dual-Chain GAE (or Reality-Calibrated Opponent Libraries for 4–8P live metas). | Lock 100% late-game rule parity and per-phase intake monitoring before tuning rewards. |
+| **P1 — M3 Upgrades** | Real-run snapshot curriculum (shared network + mode embedding); output-preserving zero-init feature/vocab surgery; stage-to-stage KL anchoring (~100 iters) across balance patches; remove temporary shaping rewards. | Profile GPU util & per-phase intake before scaling model size. |
+| **P2 — M4 Finishers** | Same-architecture Ensemble Distillation (4–8 late checkpoints on student rollouts) + Selective PIMC/IS-MCTS strictly on critical high-leverage turns (<50 ms budget on routine turns). | Post-plateau & production deployment only. |
+| **Explicitly Avoid** | Full-episode MCTS self-play on 400–1,000 step runs; unsegmented async PPO (silently drops early turns via staleness); insular pure self-play on 8P live-meta auto-battlers; distilling noisy sparse search re-picks directly into the policy. | Severe throughput, intake, or meta-shift failures. |
+
 ---
 
 ## 1. Engine Architecture Is Half the Battle

@@ -1,6 +1,6 @@
 # Cross-Game Engineering Invariants
 
-These nine hard-won invariants apply across almost every board and card game AI project. Treat them as default constraints unless strong empirical evidence in your specific game proves otherwise.
+These ten hard-won invariants apply across almost every board and card game AI project. Treat them as default constraints unless strong empirical evidence in your specific game proves otherwise.
 
 ---
 
@@ -36,6 +36,11 @@ Hand-crafted intermediate rewards (e.g., points per resource, card-tier heuristi
 Many famous paper tricks (e.g., Gumbel targets in 4P noisy games, PFSP leagues, exploiter agents, policy target pruning, EMA, opponent-policy auxiliary heads, wide MLPs) frequently yield zero or negative gain in specific board games while adding 20–50% runtime overhead.
 - **Rule**: Test one change at a time under statistically powered paired evaluation. If an idea fails to clear the significance threshold, **remove its code from the main loop** (archive as a git branch/patch) rather than leaving disabled dead switches behind.
 
-## 9. Offline Loss Does Not Equal Playing Strength
-Two architectures with near-identical offline validation cross-entropy and value MSE can differ by +10 pp win-rate in head-to-head play, and single-seed offline runs have natural seed variance that masks small changes.
-- **Rule**: Use offline metrics strictly for fast negative filtering (minutes); **all promotion decisions must come from paired head-to-head gameplay benchmarks** (plus external holdout checks against real human/bot play).
+## 9. Offline Loss Does Not Equal Playing Strength (Nor Does Equal-Node Equal Equal-Time)
+Two architectures with near-identical offline validation cross-entropy and value MSE can differ by +10 pp win-rate in head-to-head play, and a wider search-leaf network (e.g., `128×32` vs `64×32` NNUE) can achieve lower offline `val_loss` yet **lose Elo under equal wall-clock time** because its 20%–45% speed tax forfeits ~1 ply of search depth.
+- **Rule**: Use offline metrics strictly for fast negative filtering (minutes); **all promotion decisions must come from equal-wall-clock paired head-to-head gameplay benchmarks** with Wilson Score 95% CIs (plus external holdout checks against real human/bot play).
+
+## 10. Audit Training Logs & Perspective Symmetry Before Blaming Capacity
+Two silent bugs masquerade as "model capacity ceilings" and waste weeks of architecture churn:
+1. **Side-to-Move Leaf Perspective Bug**: Training encodes `[STM, OPP]` while search `evaluate_leaf()` mistakenly encodes `[ROOT, OPP]`, creating alternating-turn sawtooth win-rate swings (`50% -> 95% -> 50%`). Gate M0 with `|V(A, B) + V(B, A)| < 1e-4` and inspect a move-by-move win-rate trace GUI.
+2. **Stale Hyperparameters After Data Scale-Up**: When accumulated self-play data grows 5×–10× (`samples/param > 50–100`), a short cosine schedule cuts off training while `val_loss` is still falling (`best_epoch >= 88% of max_epochs`) and legacy small-data `weight_decay` (`1e-4`) strangles compact models. Run `scripts/eval_power.py log-audit` before widening any network—and always retain diverse historical replay shards rather than pruning down to a pure-elite-only dataset.

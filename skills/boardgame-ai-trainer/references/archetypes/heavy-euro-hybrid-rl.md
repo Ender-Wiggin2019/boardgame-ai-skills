@@ -2,7 +2,16 @@
 
 **Applies to**: 1–4 player heavy strategy Eurogames featuring economic networks, shared resource markets, multi-era scoring, 50–300 unique cards/buildings/technologies, multi-step nested prompts, and non-zero-sum multiplayer interaction (kingmaking, blocking, shared-infrastructure feeding).
 
-Choose your exact recipe based on **Hardware Tier × Human Data Availability**:
+Choose your exact recipe based on **Hardware Tier × Human Data Availability** (use the committed `selected_recipe_id` from `ai-blueprint.json`):
+
+### Execution Priority Staging
+
+| Stage | What Belongs Here | Rule |
+|---|---|---|
+| **P0 — Day 1 (`M0–M2`)** | Byte-identical Rust/C++ engine (or audited oracle) + unified legal/prompt enumeration + zero-leakage test; ONE committed recipe (`Recipe A` CPU Lookahead+GBDT, `Recipe B1/B2` Verified SL/Proposer + CRN-PPO, or `Recipe C` Zero IS-MCTS + Small 512×4 MLP + Playout Cap); powered paired seat-rotated harness (`eval_power.py`). | Pipeline & throughput first—never start Day 1 with a heavy GNN/Transformer or PFSP league. |
+| **P1 — M3 Upgrades** | Value-Headroom Diagnostic -> upgrade MLP to compact Entity/Graph Transformer (warm-trained on mature buffer) or output-preserving zero-init surgery; training-only `PrivCritic` (CTDE); HL-Gauss & multi-seat anti-feeding utility (`M_mean`). | Upgrade architecture ONLY after diagnostics prove backbone saturation. |
+| **P2 — M4 Finishers** | Distilled microsecond `FastOppNet` for opponent replies in PUCT, same-architecture ensemble distillation, Browser WASM SIMD bundle with `1e-6` parity checks. | Apply only after M3 converges. |
+| **Explicitly Avoid** | Splitting main actions (NN) and sub-prompts (separate heuristics); deep RL on CPU-only T4A; strict AlphaZero promotion gates or PFSP leagues in noisy 4P games; judging 4P runs on 200-game tests. | Proven sources of severe drift or wasted GPU weeks. |
 
 ---
 

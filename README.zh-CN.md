@@ -16,18 +16,18 @@
 
 | Skill 名称 | 角色定位 | 核心能力 |
 |---|---|---|
-| **`boardgame-ai-architect`** | 基建诊断 & 技术选型架构师 | 自动探测本机算力档位（`probe_hardware.py`）；审计引擎集成模式与回放数据质量；强制校验策略信息边界与 CTDE 架构；基于**游戏复杂度（`T0`–`T4B`）× 算力 × 数据条件**匹配最优技术栈（`recommend_stack.py`），并输出标准化的 `ai-blueprint.json`。 |
-| **`boardgame-ai-trainer`** | 训练方法论、Roadmap 与排障教练 | 读取 `ai-blueprint.json`，按需加载对应博弈范式卡片（Alpha-Beta/NNUE、**KataGo**、AlphaZero/Gumbel、CMA-ES、GBDT+搜索、CFR/DeepCFR/ReBeL、DMC、PPO/CRN-GRPO/CTDE），驱动带硬门禁的 **M0–M4** 训练路线，计算配对评测样本量与 SPRT（`eval_power.py`）、评估吞吐与磁盘预算（`throughput_budget.py`），并提供平台期诊断与 WASM/端侧部署规范。 |
+| **`boardgame-ai-architect`** | 基建诊断 & 技术选型架构师 | 自动探测本机算力档位（`probe_hardware.py`）；审计引擎集成模式与回放数据质量；强制校验策略信息边界与 CTDE；通过**四层决策优先级漏斗**（硬否决 → 目标强度×时间预算 → 数据杠杆 → 奥卡姆剃刀）锁定**唯一首选方案**（`recommend_stack.py`），输出带 `P0 / P1 / P2` 分阶段清单、备选切换条件与明确避坑项的 `ai-blueprint.json`。 |
+| **`boardgame-ai-trainer`** | 训练方法论、Roadmap 与排障教练 | 读取 `ai-blueprint.json` 并直达唯一指定的 `selected_recipe_section`（Alpha-Beta/NNUE、**KataGo**、L1/L2 缓存微型 NNUE + LMR/RFP/FP、紧凑型 AlphaZero/Gumbel、CMA-ES、GBDT+搜索、CFR/DeepCFR/ReBeL、DMC、PPO/CRN-GRPO/CTDE），严控 Day-1 仅落地 `P0` 闭环，内置配对评测样本量、Wilson 95% CI、SPRT、样本复用率、无偏去噪价值面板与训练日志审计（`eval_power.py`）及吞吐/磁盘预算（`throughput_budget.py`）。 |
 
 ---
 
 ## 覆盖的全复杂度选型谱系
 
-- **T0 — 小型完全信息抽象棋**（井字棋、四子棋、黑白棋、西洋跳棋）：位棋盘 + Alpha-Beta + 置换表，或轻量 AlphaZero。
+- **T0 — 小型完全信息抽象棋**（井字棋、四子棋、黑白棋、西洋跳棋）：位棋盘 + Alpha-Beta + L3 适配置换表，或轻量 AlphaZero。
 - **T1 — 中大型完全信息经典棋类**：
-  - 战术密集型（国际象棋、象棋、将棋）：Alpha-Beta + **NNUE**。
+  - 战术密集型（国际象棋、象棋、将棋）：Alpha-Beta（LMR/RFP/FP + L3 适配置换表）+ **NNUE**（等墙钟时间定律、50/50 混合标签、多样性历史样本池）。
   - 空间/大分支型（围棋、Hex 等）：**KataGo 范式**（Global Pooling、Playout Cap Randomization、归属/分差辅助头、策略目标剪枝）与 **Gumbel AlphaZero**。
-- **T2A / T2B — 轻中度现代德式**（Azul、Splendor、Cascadia、车票之旅、卡坦岛）：Expectimax/MCTS + **CMA-ES**（零 GPU）、**纯 CPU 紧凑型 AlphaZero**（编译型前向推理 + 无归一化残差 MLP + 发牌前边界截断 + 精确评估 Memo + 保守型精确残局证明与跨边界两阶段精炼）、带 Playout Cap 与仅训练期辅助头的 GPU AlphaZero/Gumbel，或矢量环境 **Maskable PPO**。
+- **T2A / T2B — 轻中度现代德式**（Azul、Splendor、Cascadia、车票之旅、卡坦岛）：双人战术型首选 **微型 L1/L2 缓存量化 NNUE（`<30 KB int16`，纯 CPU 千万节点/秒）+ Alpha-Beta（LMR/RFP/FP + L3 适配 ~4 MB 置换表）**；数小时速成选 Expectimax/MCTS + **CMA-ES**；3–4 人或零启发式选**纯 CPU / 单卡紧凑型 AlphaZero**（编译型前向推理 + 无归一化残差 MLP + 发牌前边界截断 + 精确评估 Memo + 保守型精确残局证明与跨边界两阶段精炼）；高随机/隐藏目标选矢量环境 **Maskable PPO**。
 - **T3A / T3B — 非完全信息均衡与组合牌类**：强唬牌/均衡类采用 **MCCFR / DeepCFR / ReBeL**（规避天真确定化 MCTS 的策略融合缺陷）；纯合作推理类采用 **OBL / Other-Play + SPARTA**；海量组合出牌采用 **DMC（深度蒙特卡洛）** 或 **大规模 SL + 特权/先知辅助 + PPO**。
 - **T4A — 重度多人现代德式**：零 GPU 强前瞻搜索 + **GBDT / 微型 MLP**；**层级动作提议器 + 同种子 CRN-GRPO/PPO**；纯 Zero **IS-MCTS + Playout Cap**（先小 MLP 跑通 → 价值余量诊断 → 实体/异构图 Transformer）；联赛混合 RL + 蒸馏微秒级对手网络。
 - **T4B — 超大规模卡池 TCG、Roguelike 构筑与自走棋**：无头剥离官方本体或**声明式正交卡牌 IR + 编译型内核**；**实体集合 Transformer + 动态候选打分**；**异步分段 PPO + 双优势链 GAE + CTDE**；**现实校准对手库**；同架构集成蒸馏与关键节点决策期搜索。
@@ -89,10 +89,12 @@ python3 skills/boardgame-ai-architect/scripts/recommend_stack.py \
   --branching large --horizon long --content medium --topology graph \
   --compute-tier T2_CONSUMER_GPU_OR_MPS --replays none --engine headless_script
 
-# 3. 计算多人配对评测样本量、SPRT、样本复用率及无偏去噪价值面板
+# 3. 计算多人配对评测样本量、Wilson 95% CI、SPRT、样本复用率、去噪价值面板与训练日志审计
 python3 skills/boardgame-ai-trainer/scripts/eval_power.py sample-size --players 4 --delta 0.03 --paired
+python3 skills/boardgame-ai-trainer/scripts/eval_power.py analyze --players 2 --wins 10 --losses 0
 python3 skills/boardgame-ai-trainer/scripts/eval_power.py sprt --wins 185 --losses 130 --draws 25 --elo0 0 --elo1 25
 python3 skills/boardgame-ai-trainer/scripts/eval_power.py reuse-ratio --games-per-gen 3000 --decisions-per-game 56 --steps-per-gen 1000 --batch-size 512
+python3 skills/boardgame-ai-trainer/scripts/eval_power.py log-audit --dataset-size 2600000 --model-params 15000 --max-epochs 24 --best-epoch 23 --final-val-slope -0.002 --weight-decay 1e-4
 
 # 4. 估算自博弈/RL 训练墙钟耗时、Playout Cap 加速比与磁盘滚动窗口占用
 python3 skills/boardgame-ai-trainer/scripts/throughput_budget.py \
