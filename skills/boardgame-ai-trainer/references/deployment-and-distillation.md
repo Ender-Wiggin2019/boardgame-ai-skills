@@ -23,9 +23,15 @@ Running deep search at every decision of a 400–800 step game is prohibitively 
 
 - **Critical-Turn Gating**: Invoke test-time search (PIMC rollouts, IS-MCTS, or bounded beam search) strictly on high-leverage phases—e.g., endgame scoring turns, boss/elite encounters, or era transitions—while running fast greedy forward passes elsewhere.
 - **Note on Confidence Gating**: Greedy top-1 probability is often a weak predictor of whether search will change the move; gating by **game phase / turn leverage** is generally more reliable than gating by policy confidence alone.
-- **Distilled Microsecond Opponent Model (`FastOppNet`) for Multi-Player Search**:
-  - Standard MCTS in 3–4P games often assumes static/passive opponents or spends 75% of its compute running the heavy main network on opponent turns.
-  - **High-ROI Solution**: Distill a tiny, microsecond-latency opponent scorer from your main policy (reusing compact root + candidate features) and invoke it for opponent nodes inside PUCT/lookahead search. This eliminates passive-opponent blind spots (such as feeding shared resources to rivals) at <10% latency cost.
+- **Two-Speed Progressive Multi-World Racing (CPU/WASM Time Strategy for Heavy Imperfect-Info Euros)**:
+  - Running a heavy full-size dual-head network (5–10M params) on every leaf of a 4-world CPU MCTS tree burns 800–2,000 ms/move while leaving hidden-deal sampling noise (`±12 VP / sqrt(4) = ±6 VP`) larger than the true top-1 vs top-2 move gap (`~3.5 VP`), and shallow 1-step leaves suffer severe horizon illusion on delayed-compound scoring.
+  - **Higher-ROI Architecture (2–3× faster on single-thread CPU WASM AND dramatically stronger)**:
+    1. **Asymmetric Two-Speed Networks**: Distill an ultra-fast tiny rollout policy quantized to **`int16` / `int8` SIMD** (`i32x4.dot_i16x8` in WASM, falling back to `fp32` only when top-2 words are close -> **`<100 µs/eval`** on a single CPU thread!) to execute 90%+ of intermediate rollout steps. Call the full evaluator **only at root afterstates and 1–2 mid-horizon checkpoints** (e.g., own actions #6 and #8, averaging steps 4–8 to eliminate 1-step horizon illusion).
+    2. **Successive Halving / Progressive World Doubling**: Score top `12–16` candidates via root afterstate look, then race them through staged world doubling with tightening gap pruning (e.g., `deals = [1, 1, 2, 4, 8, 16, 32]`, `gaps = [30, 20, 16, 12, 8, 5, 3]`, total rollout cap ~`400 games`). Easy turns finish in ~90–170 ms; only the final 2–3 close contenders get 32–64 deals!
+    3. **Within-Turn Multi-Action Pairing**: Whenever a turn has `>=2` actions remaining, expand joint `(action_1, action_2)` pairs at the root (filtered by afterstate gap) before racing.
+    4. **Diverse Neural Opponent Ensemble in Rollouts**: Never populate all simulated rival seats with identical mirror copies (and never fall back to weak heuristics after 1 turn). Sample rivals across **4–5 distinct neural snapshots/objectives** inside the same WASM kernel.
+- **Distilled Microsecond Opponent Model (`FastOppNet`) for Multi-Player Tree Search**:
+  - When staying on PUCT MCTS in 3–4P games, distill a tiny microsecond opponent scorer from the main policy so rival turns avoid passive-opponent blind spots at `<10%` latency cost.
 
 ---
 
@@ -33,20 +39,25 @@ Running deep search at every decision of a 400–800 step game is prohibitively 
 
 | Target Environment | Recommended Runtime & Model Format | Numerical Parity Standard | Typical Move Latency |
 |---|---|---|---|
-| **Browser / Web App (Zero Inference Server)** | **Rust Engine + Model compiled to WebAssembly (WASM SIMD)** running inside a **Web Worker** (weights embedded or fetched as gzipped binary/JSON) | Golden fixture check against PyTorch / NumPy (`max abs diff < 1e-5` to `1e-6`) | 5–600 ms (greedy ~5–30 ms; 100-sim MCTS ~200–600 ms) |
+| **Browser / Web App (Zero Inference Server)** | **Rust Engine + Model compiled to WebAssembly (WASM SIMD)** running inside a **Web Worker** (prefer **fixed binary state ABI + streamed `fp16`/`int16` binary weights** over JSON serialization!) | Golden fixture check against PyTorch / NumPy (`max abs diff < 1e-5` to `1e-6`, or exact `int16` with `fp32` tie-break parity) | 5–600 ms (greedy ~5–30 ms; Two-Speed `int16` Racing ~100–400 ms; 100-sim MCTS ~200–600 ms) |
 | **Ultra-Light Browser / Mobile** | Pure Rust/TS lookahead + **JSON-exported GBDT trees or tiny 1-hidden-layer MLP** | Embedded 3-sample `verification` block inside every model JSON verified on load | 10–300 ms on CPU, zero server cost |
 | **Desktop / Native Local Engine** | Native Rust/C++ + **L1/L2-cache-resident `int16` quantized NNUE (`<30–60 KB`) + L3-fit ~4 MB TT** or **ONNX Runtime / libtorch / candle** | Bit-exact legal move check + side-to-move symmetry check (`V(A,B)+V(B,A)≈0`) + float/int16 parity fixture | <0.1–1 ms (NNUE, 10M+ nodes/s) to 50 ms |
-| **Live Ranked / Online Game Server** | Dedicated worker pool with **explicit CPU/memory quotas**, per-move hard wall-clock budget, safe timeout fallback to fast greedy policy, and strict version handshake | Continuous canary telemetry + live illegal-move/timeout counters | 30–2,000 ms (depends on real-time vs turn-based SLA) |
+| **Live Ranked / Online Game Server** | Dedicated CPU worker pool with **explicit CPU/memory quotas**, **Two-Speed WASM SIMD (`int16` rollout + streamed `fp16` multi-net weights, ~50–60 MB RAM/worker)**, per-move hard wall-clock budget (disabled for deterministic ranked/daily modes), safe fallback, and strict SHA-256 manifest handshake | Continuous canary telemetry + live illegal-move/timeout counters + legal-move rule assertion before commit | 100–1,000 ms P50 (with elastic ceiling for critical turns) |
 
-### CPU & WASM Forward-Pass Optimizations (Bit-Identical)
-When deploying compact MLPs (<1M params) inside Rust native or Browser WebAssembly workers where forward passes dominate >85% of move time:
-1. **Column-Major Zero-Input Skipping GEMV (+35–49% Speedup)**:
+### CPU & WASM Forward-Pass & ABI Optimizations (Bit-Identical)
+When deploying compact neural models inside Rust native or WebAssembly workers where forward passes and feature encoding dominate move latency:
+1. **Zero-Serialization Fixed Binary State ABI + Streamed Binary Weights**:
+   - Never serialize full game state objects through JSON on every move or rebuild 800-dim hand-engineered candidate arrays per tree node in single-thread WASM. Pack viewer-safe state into a **fixed-layout `~1 KB` binary struct (`Uint8Array`)** and stream native `fp16`/`int8` weights directly into WASM linear memory via a read callback (zero intermediate load buffer; shrinks WASM binary ~10× from multi-MB JSON stacks down to `<250 KB`).
+   - On server-resident worker pools (e.g., 2 GB RAM for 3 workers), do **not** artificially starve model bundles to ~3 MB if a **15–25 MB streamed `fp16` multi-net bundle** (~55 MB total WASM memory) lets your Big Evaluator, `int16` Fast Rollout Net, and Diverse Opponent Pool coexist cleanly.
+2. **Int16 SIMD Fast Rollout Net with FP32 Tie-Break Fallback**:
+   - Run the high-frequency rollout policy in **16-bit integer SIMD (`i32x4.dot_i16x8`)** for `<100 µs/eval` throughput, automatically re-evaluating in `fp32` whenever the top-2 action logits fall within a quantization margin—achieving near-100% decision identity with full `fp32` at 3×–5× lower latency.
+3. **Column-Major Zero-Input Skipping GEMV (+35–49% Speedup for Sparse MLPs)**:
    - Store linear weights transposed by input column (`W_col[in_idx][out_idx]`) and accumulate outputs in fixed chunks (e.g., 32 outputs at a time, preserving exact summation order and avoiding platform-divergent FMA so outputs remain bit-identical across x86/ARM/WASM).
    - Skip `if x[in_idx] == 0.0` before touching the column! In board games, ~60–75% of sparse observation inputs and ~50% of post-ReLU hidden activations are exact zeros.
-2. **Normalization-Free Export & Per-Load Parity Files**:
+4. **Normalization-Free Export & Per-Load Parity Files**:
    - Avoid BatchNorm/LayerNorm in small deployed MLPs so train and eval paths are identical.
    - Ship a compact `.parity` file (reference PyTorch outputs on a fixed state corpus) beside every checkpoint and assert exact match on every load.
-3. **Lazy Dedicated Web Worker**:
+5. **Lazy Dedicated Web Worker**:
    - Isolate heavy WASM neural players in their own dedicated Web Worker, instantiated lazily only when a user selects that AI tier, keeping initial page load zero-cost.
    - Always bundle JS/TS search engines (e.g., esbuild) before benchmarking or running strength ladders—unbundled dev module runners add getter indirection on every node expansion and can read 5×–10× slower than production!
 

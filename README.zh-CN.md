@@ -38,9 +38,9 @@ Q3. 时间预算仅数小时，或目标仅为休闲/俱乐部级，或重度/�
 Q4. 双人对战 + 回合内确定 + 分支因子 <= 80（非大型空间围地棋盘）？
     └─ YES ──► 路线 1 — 搜索 + L1/L2 缓存微型 NNUE（Alpha-Beta LMR/RFP/FP + <30KB int16） [Case 1]
 
-Q5. 树搜索失效（卡池 >100、局步 >200、实时 <100ms 倒计时、多人高随机骰牌或组合出牌）？
-    ├─ YES ──► 路线 3 — 高吞吐直接策略 RL（实体集合打分 + 分段/掩码 PPO + CTDE/CRN 或 DMC） [Case 4, 5]
-    └─ NO  ──► 路线 2 — 神经引导 MCTS / KataGo 范式（KataGo / 紧凑型 AlphaZero / IS-MCTS）  [Case 2, 3, 4]
+Q5. 树搜索失效或卡死 RL 吞吐（卡池 >100、局步 >200、实时 <100ms 倒计时、多人高随机骰牌、组合出牌，或多实体 3–4 人重度德式）？
+    ├─ YES ──► 路线 3 — 高吞吐直接策略 RL（原子实体表 / 解耦批量 PPO + CTDE/CRN 或 DMC）  [Case 4, 5]
+    └─ NO  ──► 路线 2 — 神经引导 MCTS / KataGo 范式（KataGo / 紧凑型 AlphaZero / IS-MCTS） [Case 2, 3]
 ```
 
 ### 7 个端到端典型案例手册（可供直接学习与对照）
@@ -57,7 +57,7 @@ Q5. 树搜索失效（卡池 >100、局步 >200、实时 <100ms 倒计时、多�
   - 空间/大分支型（围棋、Hex 等）：**KataGo 范式**（Global Pooling、Playout Cap Randomization、归属/分差辅助头、策略目标剪枝）与 **Gumbel AlphaZero**。
 - **T2A / T2B — 轻中度现代德式**（Azul、Splendor、Cascadia、车票之旅、卡坦岛）：双人战术型首选 **微型 L1/L2 缓存量化 NNUE（`<30 KB int16`，纯 CPU 千万节点/秒）+ Alpha-Beta（LMR/RFP/FP + L3 适配 ~4 MB 置换表）**；数小时速成选 Expectimax/MCTS + **CMA-ES**；3–4 人或零启发式选**纯 CPU / 单卡紧凑型 AlphaZero**（编译型前向推理 + 无归一化残差 MLP + 发牌前边界截断 + 精确评估 Memo + 保守型精确残局证明与跨边界两阶段精炼）；高随机/隐藏目标选矢量环境 **Maskable PPO**。
 - **T3A / T3B — 非完全信息均衡与组合牌类**：强唬牌/均衡类采用 **MCCFR / DeepCFR / ReBeL**（规避天真确定化 MCTS 的策略融合缺陷）；纯合作推理类采用 **OBL / Other-Play + SPARTA**；海量组合出牌采用 **DMC（深度蒙特卡洛）** 或 **大规模 SL + 特权/先知辅助 + PPO**。
-- **T4A — 重度多人现代德式**：零 GPU 强前瞻搜索 + **GBDT / 微型 MLP**；**层级动作提议器 + 同种子 CRN-GRPO/PPO**；纯 Zero **IS-MCTS + Playout Cap**（先小 MLP 跑通 → 价值余量诊断 → 实体/异构图 Transformer）；联赛混合 RL + 蒸馏微秒级对手网络。
+- **T4A — 重度多人现代德式**：零 GPU 强前瞻搜索 + **GBDT / 微型 MLP**；**无损原子实体表 Transformer**（1 行 = 1 原子槽位/连线/市场/卡牌/玩家 + 1–2 层自注意力）+ **完整因子化命令一次输出与 Afterstate 打分**；**两段式解耦 RL**（MCTS 或高质量人类 SL 冷启 → 蒸馏快网 → 脱离树搜索的千桌级大批量 On-Policy PPO、100% 纯终局目标、拉分差目标条件、50/50 多性格冻结对手池与行为遥测防坍缩）；推理端采用**双速渐进多世界淘汰推演**（`int16` SIMD 微秒级快网推演 + 中程关键步大网估值、1→32 世界倍增淘汰、回合内双动联合配对、定长二进制 ABI + 流式 `fp16` WASM）。
 - **T4B — 超大规模卡池 TCG、Roguelike 构筑与自走棋**：无头剥离官方本体或**声明式正交卡牌 IR + 编译型内核**；**实体集合 Transformer + 动态候选打分**；**异步分段 PPO + 双优势链 GAE + CTDE**；**现实校准对手库**；同架构集成蒸馏与关键节点决策期搜索。
 - **跨层级通用专项 — 卡牌驱动类游戏方法论**（`card-driven-architecture.md` / `card-driven-training.md`）：覆盖从几十张到数千张异质卡牌的四段式卡牌表征契约（`CardID + 静态属性 + 动态上下文/公开后果预计算 [+ 规则文本嵌入]`）、实体集合动态候选打分、抽牌运气三板斧降方差（信息边界单测 + CTDE + 同种子 CRN）、以及构筑与打牌双时间尺度信用分配。
 

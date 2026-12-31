@@ -232,15 +232,15 @@ class TestScripts(unittest.TestCase):
             (
                 "T4A",
                 "T4A-GRAPH-HYBRID-RL",
-                "CRN-GRPO",
+                "Atomic Entity-Table",
                 ["--players", "4", "--info", "heavy_hidden", "--stochasticity", "moderate",
                  "--branching", "large", "--horizon", "long", "--content", "medium", "--topology", "graph",
                  "--compute-tier", "T2_CONSUMER_GPU_OR_MPS", "--replays", "small_hundreds"],
             ),
             (
                 "T4A",
-                "T4A-ZERO-ISMCTS",
-                "Playout Cap",
+                "T4A-ENTITY-DECOUPLED-RL",
+                "Two-Stage Decoupled RL",
                 ["--players", "4", "--info", "heavy_hidden", "--stochasticity", "moderate",
                  "--branching", "large", "--horizon", "long", "--content", "medium", "--topology", "graph",
                  "--compute-tier", "T2_CONSUMER_GPU_OR_MPS", "--replays", "none"],

@@ -93,12 +93,15 @@ Use these **7 abstracted, end-to-end worked cases** both as a **learning curricu
 
 ## Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)
 
-- **Archetype Profile**: 4-player heavy modern strategy Eurogame (`T4A`): shared economic map/network (`graph`) or multi-step prompt engine (`hybrid`), 50–250 unique cards/buildings (`medium`), private hands (`heavy_hidden`), `large` branching, `long` horizon (~120–250 decisions), single consumer GPU (`T2`, 8–12 GB VRAM), `weeks` budget.
-- **The Decisive Data-Leverage Fork** (Notice how ONE variable — verified human replays — cleanly splits the route):
+- **Archetype Profile**: 4-player heavy modern strategy Eurogame (`T4A`): shared economic map/network (`graph`) or multi-step prompt engine (`hybrid`), 50–250 unique cards/buildings (`medium`), private hands (`heavy_hidden`), `large` branching (up to 10k–100k+ raw command combinations), `long` delayed-scoring horizon (~120–250 decisions), single consumer GPU (`T2`, 8–12 GB VRAM / unified memory), `weeks` budget, deployed on CPU/WASM server workers.
+- **Core Architectural Insight (Why Naive GNN + Search-Locked MCTS Underperforms)**:
+  - In heavy economic Euros, dependencies are **globally cross-category** (a single board slot depends simultaneously on a distant link, a global resource market box, a merchant bonus, a player's cash, and the turn clock)—NOT restricted to local 2-hop graph neighborhoods.
+  - Representing the game as a **lossless Atomic Entity Table** (1 row per individual slot, edge, market cell, player, card, objective, and clock row) + **1–2 layers of global Self-Attention (`d=64–128`, ~1.5–3M params)** achieves **~25× higher sample efficiency** than compressed grids/city nodes + 800-dim flat vectors, while emitting a **complete factored command in one pass** (under legal rule masking) and scoring **engine-executed Afterstates**.
+  - Crucially, **RL scaling and test-time compute should be decoupled from slow tree search**: use MCTS or verified SL to bootstrap, then scale via **massive batched search-free On-Policy PPO** (50k–200k+ games/hr) with **100% pure terminal targets** and **50/50 mirror + frozen multi-objective league**, and deploy **Two-Speed Progressive Multi-World Racing** (`int16`/`int8` SIMD tiny rollout net + selective mid-horizon big evaluator, `deals 1->32`, within-turn action pairing) instead of running a heavy 8M full network on every leaf of a 4-world CPU MCTS tree!
 
-### Sub-Case 4A: Zero Human Replays (`--replays none`) -> `ROUTE_2_NEURAL_MCTS` (`T4A-ZERO-ISMCTS`)
-- **Tempting Wrong Ask**: *"Let's start Day 1 with a 10M Graph Transformer, PFSP league, and check progress every 200 games!"*
-- **Architect's Pushback**: **NO.** Starting Day 1 on a heavy Transformer halves iteration speed while features are still changing; PFSP leagues and promotion gates waste 30–50% of single-GPU compute on 4P variance; and 200-game 4P tests are pure coin-flip noise (`eval_power.py` shows ~1,700 paired games/direction are required for +/-0.03 win-share!).
+### Sub-Case 4A: Zero Human Replays (`--replays none`) -> `ROUTE_3_ENTITY_PPO_RL` (`T4A-ENTITY-DECOUPLED-RL`)
+- **Tempting Wrong Ask**: *"Let's compress board slots into city GNN nodes + 800-dim flat features, stay inside slow MCTS for all RL iterations with 50/50 TD+terminal value targets, and run the full network on every leaf of a 4-world CPU tree!"*
+- **Architect's Pushback**: **NO.** Compressing atomic slots throws away entity identity; 50/50 TD self-grading stalls value ranking for dozens of generations ("grading your own homework"); staying inside slow MCTS starves RL by 100×–400× in game throughput; and running an 8M full network on every leaf of a 4-world CPU tree is simultaneously **2–3× slower AND weaker** than a two-speed `int16` progressive racer that evaluates 32 deals over mid-horizon rollouts.
 - **Reproducible CLI Command**:
   ```bash
   python3 ./scripts/recommend_stack.py \
@@ -107,12 +110,17 @@ Use these **7 abstracted, end-to-end worked cases** both as a **learning curricu
     --target-strength expert_competitive --time-budget weeks --compute-tier T2_CONSUMER_GPU_OR_MPS \
     --replays none --engine headless_script
   ```
-- **Committed Day-1 (`P0`)**: Authoritative script oracle -> **byte-identical Rust self-play engine** + CUDA-Graphs batched server -> fast **512×4 Residual MLP** + Determinized IS-MCTS (`c_puct=0.5`, 4-seat value vector + `0.3×` score margin) + Playout Cap (25%/75%) + 30% historical opponent seats + powered paired matches.
-- **Deferred (`P1` / `P2`)**: Run Value-Headroom Diagnostic -> only once backbone saturation is proven, switch to a compact **~1M Entity/Graph Transformer** warm-trained from scratch on the mature MLP replay buffer; distill microsecond `FastOppNet` in M4.
+- **Committed Day-1 (`P0`)**:
+  1. Authoritative script oracle -> **byte-identical zero-allocation Rust/C++ engine** (>100k micro-steps/s) + **fixed binary state ABI** (`~1 KB` viewer-safe struct, zero JSON in hot loop).
+  2. **Lossless Atomic Entity-Table Transformer** (1 row per atomic slot/link/market/player + objective & clock rows, `d=64–128`, 1–2L Self-Attention, ~1.5–3M params) + **One-Shot Factored Command Head** (rule-masked, no heuristic pre-truncation) + **Afterstate Scoring**.
+  3. **Stage 1 Bootstrap**: Zero-start MCTS self-play using **100% pure terminal outcomes** + rules-exact deterministic score offload (zero TD self-grading!), verified by a **100-game overfit capacity check** and **same-state counterfactual ranking check** before scaling.
+- **Deferred (`P1` / `P2`)**:
+  - `P1 (M3)`: Distill a 4–5× faster policy -> **drop tree search during RL** and run **512–1,024-table batched On-Policy PPO** (GAE `λ=0.95`, clip `0.2`, KL early-stop, 2–3 epochs then discard) with **margin/lead objective conditioning**, **per-generation behavioral telemetry**, and a **50% mirror + 50% frozen multi-objective historical league + random per-seat behavioral nudges** (plus optional multi-depth pairwise counterfactual value calibration).
+  - `P2 (M4)`: **Two-Speed Progressive Multi-World Racing** for CPU/WASM deployment: quantize the fast rollout policy to **`int16`/`int8` SIMD** (`<100 µs/eval`, fp32 tie-break fallback), invoke the full evaluator only at root afterstates and mid-horizon checkpoints (e.g., own actions #4–8 / #6 & #8), race candidates across progressive deals (`1->2->4->8->16->32` with tightening prune gaps `30->3`), enable **within-turn multi-action pairing** when `actions_remaining >= 2`, and populate simulated rival seats with a **diverse neural opponent ensemble**.
 
 ### Sub-Case 4B: Hundreds–Thousands of Verified Human Replays -> `ROUTE_3_ENTITY_PPO_RL` (`T4A-GRAPH-HYBRID-RL` or `T4A-PROPOSER-CRN-PPO`)
-- **Tempting Wrong Ask**: *"Let's ignore the replays and run pure random-weight PPO, or split main actions (NN) from nested sub-prompts (heuristics)."*
-- **Architect's Pushback**: **NO.** Unanchored RL wastes weeks rediscovering legal economic synergies that verified replays hand you on Day 1, and splitting main actions from sub-prompts causes catastrophic search-vs-live drift.
+- **Tempting Wrong Ask**: *"Let's lock RL forever to a >50% human-data batch anchor and slow 400-game/hr MCTS-ExIt with a split discard head and heavy 8M full-network CPU leaves!"*
+- **Architect's Pushback**: **NO.** Verified human replays are a massive **Stage-1 cold-start accelerator**, NOT a permanent ceiling. Staying trapped in slow search-in-the-loop ExIt with heavy SL anchors caps playing strength near human play, and splitting main actions from discard/payment sub-prompts leaks gradient signal.
 - **Reproducible CLI Command**:
   ```bash
   python3 ./scripts/recommend_stack.py \
@@ -121,8 +129,8 @@ Use these **7 abstracted, end-to-end worked cases** both as a **learning curricu
     --target-strength expert_competitive --time-budget weeks --compute-tier T2_CONSUMER_GPU_OR_MPS \
     --replays small_hundreds --replay-verified --engine headless_compiled
   ```
-- **Committed Day-1 (`P0`)**: Undo-filtered, whole-game/seed-group-split SL or 2-Level Hierarchical Proposer cold-start -> **Same-Seed CRN-GRPO + GAE Hybrid PPO** anchored by a KL penalty to the cold-start parent + strict zero-privileged-input policy boundary test.
-- **Deferred (`P1` / `P2`)**: Training-only CTDE `PrivCritic`, 45-bin HL-Gauss value head, multi-seat anti-feeding table-mean margin (`M_mean`), 2-hop Hetero-GNN upgrade (zero-init surgery), and distilled `FastOppNet` + WASM SIMD in M4.
+- **Committed Day-1 (`P0`)**: Undo-filtered, whole-game/seed-group-split SL cold-start on an **Atomic Entity-Table Transformer** (with one-shot factored command head, OR 2-Level Hierarchical Proposer when prompts are variable-length) + strict zero-privileged-input policy boundary test + **Same-Seed CRN-GRPO / High-Throughput Search-Free PPO** with decaying KL anchor (annealed once RL surpasses human ceiling) and **100% pure terminal targets**.
+- **Deferred (`P1` / `P2`)**: Training-only CTDE `PrivCritic`, **lead/margin + table-mean (`M_mean`) anti-feeding objective conditioning**, multi-depth pairwise counterfactual value calibration, **50/50 mirror + frozen multi-objective league + behavioral telemetry**, and **Two-Speed Progressive Multi-World Racing** (`int16`/`int8` SIMD fast rollout net + selective mid-horizon big evaluator + streamed `fp16` binary WASM) in M4.
 
 ---
 

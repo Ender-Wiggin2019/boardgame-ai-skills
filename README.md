@@ -38,9 +38,9 @@ Q3. Time budget = hours, OR target = casual/club, OR (heavy game on CPU-only / z
 Q4. 2P, deterministic within each turn/round, branching <= 80 (not a large spatial grid)?
     └─ YES ──► Route 1 — Search + Tiny <30 KB L1/L2 NNUE (Alpha-Beta LMR/RFP/FP)       [Case 1]
 
-Q5. Tree search breaks down (card pool >100, horizon >200, <100 ms timer, heavy dice/4-8P hidden, combinatorial cards)?
-    ├─ YES ──► Route 3 — High-Throughput Direct Policy RL (Entity PPO + CTDE / DMC)    [Case 4, 5]
-    └─ NO  ──► Route 2 — Neural-Guided MCTS / KataGo-Style Search (KataGo / Compact AZ / IS-MCTS) [Case 2, 3, 4]
+Q5. Tree search breaks down OR bottlenecks RL scaling (card pool >100, horizon >200, <100 ms timer, heavy dice/4-8P hidden, combinatorial cards, or multi-entity 3-4P economic Euros)?
+    ├─ YES ──► Route 3 — High-Throughput Direct Policy RL (Atomic Entity-Table / Decoupled Batched PPO + CTDE/CRN, or DMC) [Case 4, 5]
+    └─ NO  ──► Route 2 — Neural-Guided MCTS / KataGo-Style Search (KataGo / Compact AZ / IS-MCTS)                          [Case 2, 3]
 ```
 
 ### Worked Casebooks (Learn by Studying 7 End-to-End Cases)
@@ -57,7 +57,7 @@ Q5. Tree search breaks down (card pool >100, horizon >200, <100 ms timer, heavy 
   - Spatial / large-branching games (Go, Hex, Amazons): **KataGo** paradigm (Global Pooling, Playout Cap Randomization, Auxiliary Ownership/Score Heads, Policy Target Pruning) & **Gumbel AlphaZero**.
 - **T2A / T2B — Light & Mid Modern Eurogames** (Azul, Splendor, Cascadia, Ticket to Ride, Catan): **Tiny L1/L2-Cache Quantized NNUE (`<30 KB int16`, 10M+ nodes/s pure CPU) + Alpha-Beta (LMR/RFP/FP + L3-fit ~4 MB TT)** for 2P tactical Euros; Expectimax/MCTS + **CMA-ES** (`hours` budget); **CPU-only or GPU Compact AlphaZero** (compiled Rust/C++ forward pass + normalization-free MLP + pre-deal round-boundary stopping + eval memo + conservative exact endgame proof & two-pass past-boundary refinement); or vectorized **Maskable PPO**.
 - **T3A / T3B — Imperfect-Info & Combinatorial Card Games**: **MCCFR / DeepCFR / ReBeL** for bluffing-critical games (Poker, Liar's Dice); **OBL / Other-Play + SPARTA** for cooperative hidden-info games (Hanabi); **DMC** or **Large-SL + Oracle/CTDE + PPO** for combinatorial/multi-player card games.
-- **T4A — Heavy Multi-Player Modern Eurogames**: Zero-GPU Domain Lookahead + **GBDT / Tiny-MLP**; **Hierarchical Action Proposer + Same-Seed CRN-GRPO/PPO**; Pure-Zero **IS-MCTS + Playout Cap** (MLP → Entity/Graph Transformer); League Hybrid RL + Distilled Microsecond Opponent Net.
+- **T4A — Heavy Multi-Player Modern Eurogames**: Zero-GPU Domain Lookahead + **GBDT / Tiny-MLP**; **Lossless Atomic Entity-Table Transformer** (1 row per slot/edge/market/card/player, 1–2L Attention) + **One-Shot Factored Command & Afterstate Scoring**; **Two-Stage Decoupled RL** (MCTS or verified-SL bootstrap → search-free massive batched On-Policy PPO, 100% pure terminal targets, margin-objective conditioning, 50/50 multi-objective frozen league & behavioral telemetry); **Two-Speed Progressive Multi-World Racing** (`int16` SIMD fast rollout net + selective mid-horizon big evaluator, staged deals `1→32`, within-turn action pairing, fixed binary ABI + streamed `fp16` WASM).
 - **T4B — Massive-Content TCGs, Roguelike Deck-Builders & Auto-Battlers**: Presentation-stripped headless host or **Declarative Orthogonal Card IR**; **Entity-Set Transformer + Dynamic Candidate Scoring**; **Async Segmented PPO + Dual-Chain GAE + CTDE**; **Reality-Calibrated Opponent Libraries**; Ensemble Distillation & Selective Decision-Time Search.
 - **Cross-Cutting — Card-Driven Games Methodology** (`card-driven-architecture.md` & `card-driven-training.md`): Universal 4-part card tokenization (`CardID + StaticAttrs + DynamicContext [+ RuleText_Emb]`), engine-precomputed public consequences, dynamic candidate scoring, 3-lever draw-luck variance control (leakage probe + CTDE + same-seed CRN), and two-timescale credit assignment (drafting vs tactical play).
 

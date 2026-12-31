@@ -50,6 +50,14 @@ $$\widehat{\text{MSE}}_{\text{true}} = \frac{1}{N}\sum_{i=1}^{N}(v_i - \hat{p}_i
 
 Run `scripts/eval_power.py value-panel` to compute per-round noise-corrected MSE, bias, and **paired bootstrap 95% CIs** between two checkpoints in seconds. If error collapses near `0.005–0.01` on early rounds while remaining `>0.15` on the penultimate round boundary, you have pinpointed a late-game horizon bottleneck (addressable via two-pass past-boundary refinement or deeper features, not more generic early-game training).
 
+### Two Complementary Value-Discrimination Checks (Essential for Heavy Delayed-Scoring Euros)
+1. **Same-State Counterfactual Move-Ranking Check**:
+   - Raw MSE can look decent simply by predicting global game averages while completely failing to distinguish competing moves from the *same* board state (especially under 50/50 TD self-grading!).
+   - Sample held-out positions, play `3–6` distinct legal candidate moves from the **same state** all the way to terminal end across multiple reshuffled deals, and measure **within-state pairwise ranking accuracy / rank correlation** of your value head across generations. If ranking accuracy stays flat (e.g., `0.15 -> 0.19` over dozens of generations), strip TD/search bootstrapping immediately and switch to **100% pure terminal ground truth + rules-exact deterministic score offload**.
+   - **Multi-Depth OOD Check**: When adding pairwise counterfactual ranking loss, evaluate calibration at **both** root depth (`step 1`) and mid-rollout depths (`steps 4–8`)—a pairwise evaluator trained only on root states can show sharp `+12 VP` 0-ply gains while suffering severe OOD error (`45 VP` vs `28 VP`) inside deeper rollouts unless multi-depth rollout states are mixed into training!
+2. **Horizon-Illusion & Deal-Variance Check**:
+   - Measure (a) the single-deal standard deviation of score difference between competing moves vs the true mean gap between the best and 2nd-best move (if deal swing is `±12 VP` while true gap is `3.5 VP`, 4 worlds is statistically blind—use 16–32 worlds via progressive racing!), and (b) predicted move gain at **depth 1** vs **averaged depths 4–8** against true terminal playout gain (if depth-1 predicts `+36` when terminal is `-1`, move evaluation to mid-horizon rollouts rather than trusting shallow 1-ply leaves).
+
 ---
 
 ## 3. Systematic Plateau Diagnostic Tree
@@ -85,7 +93,12 @@ Strength Stalled?
   │     ├─ Check if entropy collapsed on rare macro decisions (give macro decisions a higher entropy coef).
   │     └─ Check if a validation rollback gate is silently rejecting every update on a tiny validation split.
   │
-  ├─ 4. NOISE-CORRECTED VALUE-HEADROOM & REPRESENTATION DIAGNOSTIC:
+  ├─ 4. NOISE-CORRECTED VALUE-HEADROOM, RANKING & CAPACITY DIAGNOSTIC:
+  │     ├─ Run a 100-game overfit sanity test BEFORE widening/deepening:
+  │     │    • If the current net memorizes 100 games to <0.5% error, raw capacity is NOT the bottleneck!
+  │     ├─ Run Same-State Counterfactual Ranking Check (roll out competing legal moves to terminal end):
+  │     │    • Flat ranking accuracy across generations => TD/search self-grading value poisoning!
+  │     │      Fix: Switch to 100% pure terminal ground truth + offload rules-exact score terms.
   │     ├─ Evaluate on a fixed R>=16 replay panel (`eval_power.py value-panel`) broken down by round/phase.
   │     ├─ Compare Network noise-corrected MSE (or R^2) vs Search/Rollout MSE (or R^2):
   │     │    • Large gap => Value head has major headroom.
@@ -93,16 +106,20 @@ Strength Stalled?
   │     │    • If head-only retraining fails to close the gap => BACKBONE / INPUT REPRESENTATION IS SATURATED!
   │     │    • Warning: Do not confuse "wider network learns faster on an early offline screen" with
   │     │      "wider network reaches a higher self-play ceiling" — validate on full-lineage convergence.
-  │     │    • Action: Upgrade to topology-aligned architecture (Entity Transformer / GNN / Global Pooling)
-  │     │      or add missing domain-computed public features (e.g., exact reachability/combat preview).
+  │     │    • Action: Upgrade to a lossless Atomic Entity Table (1 row per slot/edge/market/card/player +
+  │     │      1-2L Attention) or add engine-executed Afterstates / exact public previews.
   │
-  └─ 5. CHURN, BOUNDARY HORIZON & OPPONENT-DISTRIBUTION CHECK:
+  └─ 5. CHURN, BOUNDARY HORIZON, BEHAVIORAL COLLAPSE & OPPONENT-DISTRIBUTION CHECK:
         ├─ Measure policy flip-rate across adjacent checkpoints; if close games oscillate due to RL churn
         │  -> apply Same-Architecture Ensemble Distillation.
         ├─ Value panel error concentrated solely at the penultimate round boundary?
         │  -> Apply Two-Pass Past-Boundary Refinement + Conservative Exact Endgame Proof at inference.
-        └─ Losing to external humans/bots despite beating self-play? -> opponent-distribution mismatch:
-           introduce Reality-Calibrated Opponent Libraries or mix diverse historical/archetype opponents.
+        ├─ Track per-generation behavioral telemetry (strategy/action frequencies) vs an external anchor!
+        │  Beating older self (+20 VP) while gaining 0 vs external bots => SILENT MIRROR COLLAPSE:
+        │  • Fix: 50% mirror + 50% frozen multi-objective historical pool + random seat preference nudges
+        │    + explicit lead/margin objective conditioning (or Reality-Calibrated Opponent Libraries in 8P).
+        └─ Horizon-Illusion Check: depth-1 lookahead hallucinates gains while steps 4-8 align with terminal?
+           -> Deploy Two-Speed Progressive Multi-World Racing (int16 fast rollout + mid-horizon eval, deals 1->32).
 ```
 
 ---
@@ -113,12 +130,14 @@ Before investing weeks into complex add-ons, note that empirical board-game abla
 - **Pure Elite-Only Replay Pruning ("Pure Elite Data Trap")**: Deleting earlier self-play generations to train exclusively on the newest top teacher's games repeatedly *weakens* the network (e.g., losing 0:3 against a mixed pool), because it forgets how to punish off-beat openings and suboptimal human blunders.
 - **Widening Search-Leaf Networks on Offline `val_loss` Alone** (e.g., `64×32 -> 128×32` NNUE): Cuts nodes/sec by 20%–45%, sacrifices ~1 full ply of search depth, and loses equal-wall-clock Elo despite lower offline loss.
 - **Oversizing Transposition Tables Past CPU L3 Cache** (e.g., allocating 32–128 MB on a small-L3 laptop CPU): Random DRAM cache misses (~10× slower) can yield `1.00×` or *negative* speedup vs a compact L3-resident ~4 MB table.
-- **Near-Pure Self-Search Distillation Targets** (e.g., `94% search_eval + 6% outcome`): Hits a self-echo ceiling ("student grading its own homework"); blending **50% search eval + 50% true terminal outcome** breaks the plateau.
+- **Near-Pure Self-Search or 50/50 TD Self-Grading Value Targets**: On short-horizon tactical NNUE distillation, `94% search_eval + 6% outcome` hits a self-echo ceiling (`50/50` breaks it). On **long-horizon delayed-scoring Eurogames**, even `50% self-eval + 50% terminal` stalls same-state move ranking for dozens of generations ("grading your own homework")—use **100% pure terminal ground truth + rules-exact deterministic score offload**!
+- **Blindly Widening/Deepening or Adding Graph Edge Biases Instead of Using Lossless Atomic Entity Tables**: When a compact net already memorizes 100 games to `<0.5%` error, doubling width/depth or hand-wiring map adjacency edges typically yields zero gain, whereas switching from compressed cells/city nodes to a **1-row-per-atomic-object table** yields ~25× sample efficiency.
+- **Running Heavy Full-Size Networks on Every Leaf of a Shallow 4-World CPU MCTS Tree**: Burns 2–3× more CPU latency per move while leaving deal-sampling noise above the true top-1/top-2 gap; Two-Speed `int16` Progressive Multi-World Racing is simultaneously faster and stronger on the exact same CPU.
 - **Strict AlphaZero Promotion Gating** in noisy multiplayer games (burns 30–40% of wall-clock trying to pick a winner amid high variance; training directly on latest weights + periodic fixed-anchor evaluation is faster and smoother).
 - **Rolling Champions' Pools Without Fixed Anchors** (ratchets Elo upward 2×–3× via selection bias).
 - **Symmetry Augmentation Alone as a Fix for Value Memorization** (permuting interchangeable slots fails when remaining board/score state still fingerprints each game; fix sample-reuse ratio first).
 - **Offline Capacity Screens Extrapolated Blindly to Self-Play Ceilings** (wider networks often win early offline screens simply because they learn *faster*, then finish level with or below the leaner network at self-play convergence).
-- **Heavy PFSP / Exploiter / Style-Shaped Leagues** when the game already has rich setup randomness and high seat variance (often slows iterations by 40–50% without exposing real weaknesses).
+- **Heavy PFSP Matchmakers / Exploiter Sub-Loops Inside Slow MCTS** (wastes 40–50% of single-GPU wall-clock in slow search-in-the-loop runs; contrast with **zero-overhead 50/50 mirror + frozen multi-objective historical pool + random seat preference nudges in high-throughput search-free PPO**, which costs ~0% throughput and is essential to prevent silent mirror equilibrium collapse!).
 - **Gumbel Search at High Simulation Budgets (>=1,000 sims) or 3–4P Noisy Games** (great at 16–200 sims with small `m`, but loses to PUCT at 1,000+ sims).
 - **Distilling Sparse/Noisy Search or Lookahead Labels** directly into a policy/value network (small noisy gaps or rare 1–2% boundary lookahead shards rarely transfer cleanly; distilling a smooth same-architecture checkpoint ensemble transfers far better).
 - **Widening an Already-Saturated Flat MLP** (e.g., 512 -> 1024) instead of switching to a topology-aligned Entity Transformer / GNN.

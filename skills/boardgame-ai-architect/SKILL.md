@@ -38,25 +38,26 @@ Q4. Is it 2-player, deterministic within each turn/round, with branching <= 80 (
     └─ YES ──► ROUTE 1: Search + Tiny Cache-Resident NNUE (Alpha-Beta LMR/RFP/FP + L3-Fit TT + <30 KB int16 NNUE)
                [STRONG PUSHBACK against heavyweight KataGo/MCTS/RL — 10M+ nodes/s on CPU wins in ~1 week!]
 
-Q5. Does tree search break down (card pool >100, horizon >200, real-time <100 ms timer, heavy 3-8P dice/hidden variance, or combinatorial card subsets)?
-    ├─ YES ──► ROUTE 3: High-Throughput Direct Policy RL (Entity-Set Scorer + Maskable/Segmented PPO + CTDE/CRN, or DMC)
-    │          [If >=hundreds verified replays exist: ALWAYS cold-start with Whole-Game-Split SL/Proposer + KL Anchor.]
+Q5. Does tree search break down OR throttle RL scaling (card pool >100, horizon >200, real-time <100 ms timer, heavy 3-8P dice/hidden variance, large/combinatorial actions, or multi-entity 3-4P economic Euros)?
+    ├─ YES ──► ROUTE 3: High-Throughput Direct Policy RL (Atomic Entity-Table / Dynamic Scorer + Decoupled Batched PPO + CTDE/CRN, or DMC)
+    │          [If >=hundreds verified replays exist: cold-start with Whole-Game-Split SL/Proposer + KL Anchor; if zero replays on heavy Euros: MCTS bootstrap -> distill fast policy -> search-free batched PPO + Two-Speed Progressive Racing at test time.]
     └─ NO  ──► ROUTE 2: Neural-Guided MCTS / KataGo-Style Search
                • 2P large spatial territory grid -> Direct KataGo (Global Pooling + Playout Cap + Aux Heads)
-               • 2-4P Eurogame / compact WASM    -> Compact Norm-Free AZ or Multi-Seat IS-MCTS + Playout Cap
-                 [Start small MLP/ResNet on Day 1 -> Entity/GNN ONLY after Value-Headroom Diagnostic.]
+               • 2-4P compact public Euro / WASM -> Compact Norm-Free AZ or Multi-Seat IS-MCTS + Playout Cap
+                 [Start small MLP/ResNet on Day 1 -> Entity Table ONLY after Value-Headroom Diagnostic.]
 ```
 
-### 6 Senior-Architect Pushback Rules (Say "NO" Explicitly)
+### 7 Senior-Architect Pushback Rules (Say "NO" Explicitly)
 
 When a user asks for any of these, **do not politely agree**—push back with the concrete engineering reason and steer to the committed route:
 
 1. **The "Go Hammer" Trap**: *"Let's use KataGo / AlphaZero ResNet on our 2P drafting/tactical Euro!"* -> **Say NO.** Compact 2P deterministic-within-round games (`<=80` branching) belong on **Route 1 (`<30 KB` L1/L2-cache NNUE + Alpha-Beta)**, where 10M+ nodes/sec on laptop CPU hits superhuman in ~1 week instead of stalling for months.
 2. **UI-Bot Training Illusion**: *"Can we train RL through the browser/client UI plugin?"* -> **Say NO (HARD VETO).** Build an M0 headless compiled simulator with parity + mutation tests first; reserve UI bridges strictly for live deployment and replay scraping.
-3. **Day-1 Architecture Bloating**: *"Let's start with an Entity Transformer + PFSP League + Gumbel + Aux Heads + Exact Solver!"* -> **Say NO.** Lock `M0–M2` strictly to `P0` (smallest working MLP/NNUE/ResNet + verified throughput); add `P1`/`P2` upgrades one at a time only after diagnostics fire.
+3. **Day-1 Architecture Bloating**: *"Let's start with a 10M Transformer + PFSP League + Gumbel + Aux Heads + Exact Solver!"* -> **Say NO.** Lock `M0–M2` strictly to `P0` (compact lossless input + verified throughput); run a 100-game overfit capacity test before ever widening or deepening a network, and add `P1`/`P2` upgrades one at a time only after diagnostics fire.
 4. **CPU Deep RL Fantasy**: *"Let's train deep RL self-play on my CPU laptop for a 200-card Eurogame."* -> **Say NO (HARD VETO).** Lock to **Route 5** (Rust/WASM 2-turn lookahead + offline GBDT/Tiny-MLP) or provision a T2+/T3 GPU first.
 5. **PIMC on Bluffing / Naive Self-Play on Coop**: *"Let's use determinized MCTS for Poker or standard PPO self-play for Hanabi."* -> **Say NO (HARD VETO).** Lock to **Route 4** (`CFR/DeepCFR/ReBeL` graded by Exploitability; `OBL/Other-Play` graded by Cross-Play).
-6. **Fake Scoreboards**: *"Let's pick the wider NNUE with lower `val_loss`, check 200 games in 4P, and track a rolling champions' pool!"* -> **Say NO.** Mandate equal-wall-clock paired matches, Wilson Score 95% CI, Fixed Calibrated Anchors, and `log-audit` before widening any model.
+6. **Fake Scoreboards**: *"Let's pick the wider NNUE with lower `val_loss`, check 200 games in 4P, and track a rolling champions' pool!"* -> **Say NO.** Mandate equal-wall-clock paired matches, Wilson Score 95% CI, Fixed Calibrated Anchors, same-state counterfactual ranking checks, and `log-audit` before widening any model.
+7. **Compressed-Graph + Search-Locked RL / Heavy-Leaf CPU MCTS Trap**: *"Let's compress board slots into city-level GNN nodes + 800-dim hand-crafted dense vectors, stay inside slow MCTS for all RL iterations with 50/50 TD targets, and run the full 8M network on every leaf of a 4-world CPU tree!"* -> **Say NO.** On multi-entity 3–4P Euros, use a **lossless Atomic Entity Table** (1 row per atomic slot/edge/market/player + 1–2L Self-Attention, `d=64–128`) + **One-Shot Factored Commands + Afterstate Scoring**; **decouple RL scaling from tree search** (bootstrap with MCTS/SL -> distill fast policy -> massive search-free batched PPO with pure terminal ground truth & 50/50 frozen multi-objective league); and deploy **Two-Speed Progressive Multi-World Racing** (tiny `int16`/`int8` SIMD rollout net + selective mid-horizon evaluator, `deals 1->32`) instead of heavy-leaf 4-world CPU MCTS.
 
 ---
 

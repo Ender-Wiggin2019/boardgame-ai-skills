@@ -104,16 +104,21 @@ RECIPE_DOCTRINE: Dict[str, Dict[str, str]] = {
         ),
         "worked_case_reference": "Case 3: 2P Large Spatial Territory Board (Route 2B — Direct KataGo Paradigm)",
     },
-    "T4A-ZERO-ISMCTS": {
-        "canonical_route": "ROUTE_2_NEURAL_MCTS",
+    "T4A-ENTITY-DECOUPLED-RL": {
+        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
         "opinionated_rationale": (
-            "Without verified human replays on a 4P heavy Euro with a single GPU, byte-identical Rust "
-            "IS-MCTS + Playout Cap + multi-seat score-margin utility is the proven zero-data path — "
-            "starting on a fast 512x4 MLP and migrating to a compact Entity Transformer only after diagnosis."
+            "On 4P heavy economic Euros without replays, a lossless Atomic Entity Table (1 row per "
+            "slot/edge/market/player + 1-2L Self-Attention, d=64-128) + One-Shot Factored Command + "
+            "Afterstate Scoring unlocks ~25x sample efficiency over compressed grids; decoupling RL "
+            "into Stage-1 MCTS bootstrap -> Stage-2 search-free massive batched PPO (pure terminal "
+            "targets, margin objective, 50/50 multi-objective frozen league) delivers 100x-400x higher "
+            "game throughput, and Two-Speed Progressive Multi-World Racing (int16 fast rollout net + "
+            "mid-horizon big evaluator, deals 1->32) crushes heavy-leaf 4-world CPU MCTS at 2-3x lower latency."
         ),
         "pushback_against_common_mistake": (
-            "Refuse starting Day 1 with an Entity Transformer, strict promotion gates, PFSP leagues, or "
-            "200-game 4P evaluations — every single one burns GPU weeks or produces statistical mirages."
+            "Push back against compressing slots into coarse city GNNs + 800-dim flat vectors, "
+            "mixing 50/50 TD self-grading into delayed-scoring value targets, staying trapped in slow "
+            "search-in-the-loop MCTS for all RL, and running an 8M full network on every leaf of a 4-world CPU tree."
         ),
         "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
     },
@@ -121,25 +126,28 @@ RECIPE_DOCTRINE: Dict[str, Dict[str, str]] = {
         "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
         "opinionated_rationale": (
             "When verified human replays already exist on a huge-prompt Eurogame, a whole-game-split "
-            "2-Level Action Proposer + Same-Seed CRN-GRPO/PPO + KL anchor bypasses weeks of blind exploration "
-            "and slashes card/setup luck variance."
+            "2-Level Action Proposer + Atomic Entity-Table / Same-Seed CRN-GRPO/PPO + decaying KL anchor "
+            "bypasses weeks of blind exploration while scaling cleanly past the human ceiling."
         ),
         "pushback_against_common_mistake": (
-            "Refuse unanchored RL from random weights when verified replays exist, and refuse splitting "
-            "main actions (neural) from nested sub-prompts (separate heuristics)."
+            "Refuse unanchored RL from random weights when verified replays exist, refuse permanent heavy "
+            "SL anchors that cap RL at human play, and refuse splitting main actions (neural) from nested sub-prompts (heuristics)."
         ),
         "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
     },
     "T4A-GRAPH-HYBRID-RL": {
         "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
         "opinionated_rationale": (
-            "Verified replays on a graph/network economic Euro unlock archetype-balanced SL cold-start "
-            "followed by Same-Seed CRN-GRPO + CTDE Privileged Critic + anti-feeding table-mean utility, "
-            "scaling cleanly to a 2-hop Hetero-GNN once M2 matures."
+            "Verified replays on a multi-entity economic/network Euro accelerate Stage-1 cold start on a "
+            "lossless Atomic Entity-Table Transformer (1 row per atomic slot/edge/market/player + 1-2L "
+            "Self-Attention) with One-Shot Factored Commands, before scaling past the human ceiling via "
+            "high-throughput search-free PPO / CRN-GRPO (pure terminal + margin objective + 50/50 frozen "
+            "multi-objective league) and Two-Speed Progressive Multi-World Racing at CPU/WASM inference."
         ),
         "pushback_against_common_mistake": (
-            "Refuse unverified/undo-contaminated replay splits and refuse pure score-chasing rewards that "
-            "accidentally feed shared network infrastructure to non-leading rivals."
+            "Refuse compressing atomic slots into city-level GNNs + 800-dim dense features, refuse staying "
+            "trapped in slow search-in-the-loop ExIt with TD-blended value targets or >50% human batch anchors, "
+            "and refuse running a heavy 8M full network on every leaf of a 4-world CPU MCTS tree."
         ),
         "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
     },
@@ -996,43 +1004,47 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
         elif replays in ("small_hundreds", "medium_thousands", "large_tens_of_thousands"):
             if topology == "graph":
                 recipe_id = "T4A-GRAPH-HYBRID-RL"
-                recipe_section = "B2. Graph / Network Economic Eurogames: Hetero-GNN + League Hybrid RL + Distilled Fast Opponent"
+                recipe_section = "B2. Economic / Network Eurogames (With Replays): Atomic Entity-Table Cold Start -> Decoupled High-Throughput PPO"
                 primary = (
-                    "Archetype-Balanced Human SL Cold Start -> Compact MLP/GNN + "
-                    "Same-Seed CRN-GRPO + CTDE Privileged Critic + Multi-Seat Anti-Feeding Utility"
+                    "Atomic Entity-Table Transformer (1 Row per Slot/Edge/Market/Player, 1-2L Attention) + "
+                    "Verified-Replay SL Cold Start -> High-Throughput Search-Free CRN-GRPO/PPO (Pure Terminal + "
+                    "Margin Objective + 50/50 Multi-Objective Frozen League)"
                 )
-                ceiling = "2-Hop Hetero-GNN + Set-Transformer Policy + 45-Bin HL-Gauss Value + League Hybrid RL + PUCT with Distilled FastOppNet"
-                model_family = "M2: Compact MLP/Proposer -> M3: 2-Hop Hetero-GNN + Set-Transformer (<=3M params on T2)"
-                search_strategy = "Greedy/Proposer in M2 -> PUCT IS-MCTS + Distilled Microsecond FastOppNet in M4"
+                ceiling = (
+                    "Atomic Entity-Table Evaluator + Distilled Int16 Fast Rollout Net + Two-Speed Progressive "
+                    "Multi-World Racing (Deals 1->32, Mid-Horizon Steps 4-8, Within-Turn Pairing, Diverse Opponent Pool)"
+                )
+                model_family = "Atomic Entity-Table Transformer (d=64-128, 1-2L Attention, ~1.5M-3M params) + One-Shot Factored Command Head"
+                search_strategy = "Search-free batched PPO during RL -> Two-Speed Progressive Multi-World Racing (int16 fast rollout + mid-horizon big eval) at test time"
             else:
                 recipe_id = "T4A-PROPOSER-CRN-PPO"
                 recipe_section = "B1. Large-Branching Prompt Eurogames: Two-Stage Hierarchical Proposer + Same-Seed PPO"
                 primary = (
                     "2-Level Hierarchical Action Proposer (BC Cold Start) + "
-                    "Same-Seed Group-Relative Hybrid PPO (35% CRN-GRPO + 65% GAE) + KL Anchor"
+                    "Same-Seed Group-Relative Hybrid PPO (35% CRN-GRPO + 65% GAE) + Decaying KL Anchor"
                 )
-                ceiling = "Entity-Set Transformer + Candidate Self-Attention + Future-Opportunity Forecast Heads + Selective Search"
-                model_family = "M2: 24-dim Proposer + 256-dim Cross-Attention -> M3: Output-Preserving State/Candidate Transformer"
-                search_strategy = "Proposer top-K + full action-family coverage pruning -> policy forward (optional shallow lookahead)"
-            cold_start = "Verified whole-game/seed-group-split human SL/Proposer (undo-filtered!)"
-            param_budget = "0.5M-3M params (T2) / 5M-15M (T3)"
+                ceiling = "Atomic Entity-Table Transformer + Afterstate Scoring + Two-Speed Progressive Multi-World Racing"
+                model_family = "M2: 24-dim Proposer + 256-dim Entity Attention -> M3: Lossless Atomic Entity-Table Transformer (~1.5M-3M params)"
+                search_strategy = "Proposer top-K + full action-family coverage during RL -> Two-Speed Progressive Multi-World Racing in M4"
+            cold_start = "Verified whole-game/seed-group-split human SL cold start (undo-filtered; anneal KL anchor once RL beats human ceiling)"
+            param_budget = "1.5M-3M main net + tiny int16 rollout net (T2) / 3M-10M (T3)"
             p0 = [
-                "Authoritative headless engine + undo-filtered replay verifier (whole-game & seed-group split)",
-                "Supervised SL / 2-Level Hierarchical Proposer cold start + zero-privileged-input policy boundary test",
-                "Same-seed multi-trajectory PPO (CRN-GRPO + GAE) with frozen-parent KL anchor & Fixed Calibrated Anchors",
+                "Authoritative headless engine -> byte-identical Rust/C++ + fixed binary state ABI (~1 KB) + undo-filtered whole-game replay split",
+                "Lossless Atomic Entity-Table Transformer (1 row per atomic object + objective/clock rows) + One-Shot Factored Command / Proposer + zero-leakage probe",
+                "Pure-terminal value targets + rules-exact deterministic score offload (zero TD self-grading!) + Same-Seed CRN-GRPO / Search-Free PPO + Fixed Calibrated Anchors",
             ]
             p1 = [
-                "Add training-only CTDE Privileged Critic & post-game forecast / HL-Gauss value heads (output-preserving zero-init surgery)",
-                "Upgrade to Hetero-GNN / Entity-Set Transformer only after Value-Headroom Diagnostic confirms backbone saturation",
-                "Audit multi-player feeding behavior; include table-mean margin (M_mean) in utility",
+                "Verify capacity with 100-game overfit check & same-state counterfactual ranking check before widening/deepening",
+                "Switch RL to 512-1,024-table search-free On-Policy PPO (GAE 0.95, clip 0.2, KL early-stop, 2-3 epochs/batch) with lead/margin + M_mean objective conditioning",
+                "Log per-generation behavioral telemetry; run 50% mirror + 50% frozen multi-objective historical league + random seat preference nudges (+ optional CTDE PrivCritic & multi-depth pairwise ranking)",
             ]
             p2 = [
-                "Distill microsecond FastOppNet for PUCT MCTS opponent replies & export WASM SIMD with 1e-6 parity tests",
+                "Distill tiny int16/int8 SIMD fast rollout net (<100 us/eval CPU WASM, fp32 tie-break) + Two-Speed Progressive Multi-World Racing (deals 1->32, mid-horizon steps 4-8, within-turn action pairing, diverse neural rival pool) with streamed fp16 binary WASM",
             ]
             alternatives = [
                 {
                     "rank": 2,
-                    "methodology": "Pure Zero Multi-Seat IS-MCTS AlphaZero (Recipe C)",
+                    "methodology": "Pure Zero Two-Stage Decoupled Entity-Table RL (Recipe C)",
                     "switch_if": "Human replays prove too small (<100 games), biased, or incompatible with updated rules.",
                 },
                 {
@@ -1042,43 +1054,56 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
                 },
             ]
             rejected = [
-                {"methodology": "Unanchored online PPO from random weights on huge prompt spaces", "why": "Wastes weeks exploring illegal/degenerate lines when verified human replays already exist."},
-                {"methodology": "Splitting main actions (NN) and sub-prompts (separate heuristics)", "why": "Creates severe search-vs-live divergence; unify all prompts into candidate enumeration."},
+                {"methodology": "Compressed city-level GNN + 800-dim hand-engineered dense vectors + heavy 8M full-network leaves on 4-world CPU MCTS", "why": "Burns 2-3x more CPU time per move while starving world count (4 vs 32) and lookahead depth."},
+                {"methodology": "Staying in slow search-in-the-loop ExIt with 50/50 TD targets or permanent >50% human batch anchors", "why": "Starves RL throughput by 100x-400x and traps strength near human imitation ceilings."},
+                {"methodology": "Splitting main actions (NN) from discards/sub-prompts (separate heuristics)", "why": "Breaks end-to-end credit assignment across joint card/resource/action combos."},
             ]
         else:
-            recipe_id = "T4A-ZERO-ISMCTS"
-            recipe_section = "Recipe C: Pure Zero Self-Play on Single Consumer GPU (T2, No Human Data)"
+            recipe_id = "T4A-ENTITY-DECOUPLED-RL"
+            recipe_section = "Recipe C: Two-Stage Decoupled Self-Play (Atomic Entity Table + MCTS Bootstrap -> Search-Free Batched PPO + Two-Speed Racing)"
             primary = (
-                "Pure Zero Multi-Seat IS-MCTS AlphaZero + Playout Cap Randomization "
-                "(25% full / 75% fast value-only) + Score-Margin Utility (Start Small MLP -> Entity/Graph Transformer)"
+                "Atomic Entity-Table Transformer (1 Row per Slot/Edge/Market/Player, 1-2L Attention) + "
+                "One-Shot Factored Command & Afterstate Scoring + Two-Stage Decoupled RL (MCTS Bootstrap -> "
+                "Massive Search-Free Batched On-Policy PPO, Pure Terminal + Margin Objective + 50/50 Multi-Objective Frozen League)"
             )
-            ceiling = "Entity/Graph Transformer (bootstrapped on mature MLP buffer) + Distilled FastOppNet + WASM SIMD Deploy"
-            cold_start = "Pure Zero self-play on byte-identical Rust engine + batched GPU inference (no promotion gate; 30% historical seats)"
-            model_family = "M2: Residual MLP (512x4, ~3M params) -> M3: Compact Entity/Graph Transformer (d=128, 4L, ~1M params)"
-            search_strategy = "Determinized IS-MCTS (PUCT c~0.5, N-seat value vector + 0.3x normalized score-margin)"
-            param_budget = "1M-3M params (fits 8 GB VRAM)"
+            ceiling = (
+                "Two-Speed Progressive Multi-World Racing at Test Time (Int16/Int8 SIMD Fast Rollout Net + "
+                "Selective Mid-Horizon Big Evaluator at Steps 4-8, Staged Deals 1->32, Within-Turn Action Pairing, Diverse Neural Rivals)"
+            )
+            cold_start = "Stage 1: Zero-start MCTS bootstrap with 100% pure terminal outcomes -> distill 4-5x faster policy for Stage-2 search-free PPO"
+            model_family = "Atomic Entity-Table Transformer (d=64-128, 1-2L Self-Attention, ~1.5M-3M params) + Distilled Tiny Int16 Rollout Policy"
+            search_strategy = "Stage 1: MCTS bootstrap -> Stage 2: Search-free 512-1,024-table batched PPO -> Inference: Two-Speed Progressive Multi-World Racing (deals 1->32)"
+            param_budget = "1.5M-3M main net + tiny int16 rollout net (fits 8 GB VRAM & 55 MB CPU WASM)"
             p0 = [
-                "Authoritative oracle -> byte-identical Rust self-play engine + PyTorch CUDA-Graphs batched inference server (unload idle nets!)",
-                "Residual MLP (512x4) + IS-MCTS (PUCT c=0.5, multi-seat value vector + 0.3x score margin) + Playout Cap (25%/75%)",
-                "No promotion gate (always train latest + 30% historical seats) + Fixed Calibrated Anchors + powered paired matches (eval_power.py)",
+                "Authoritative oracle -> byte-identical zero-alloc Rust/C++ engine (>100k micro-steps/s) + fixed binary state ABI (~1 KB, zero JSON)",
+                "Lossless Atomic Entity-Table Transformer (1 row per atomic slot/edge/market/player + objective & clock rows, d=64-128, 1-2L) + One-Shot Factored Command Head + Afterstate Scoring",
+                "Stage 1 zero-start MCTS bootstrap with 100% pure terminal targets + rules-exact score offload (zero TD self-grading!) + 100-game overfit capacity test + powered paired evaluation",
             ]
             p1 = [
-                "Run Value-Headroom Diagnostic (continuation rollouts vs network R^2, frozen-backbone head-only test)",
-                "Once backbone saturation is proven, switch to Entity/Graph Transformer (~1M params) warm-trained from scratch on mature MLP replay buffer",
+                "Verify local move discrimination via same-state counterfactual ranking diagnostic (roll out competing candidates to terminal end)",
+                "Distill 4-5x faster policy -> drop tree search in RL and run 512-1,024-table search-free On-Policy PPO (GAE 0.95, clip 0.2, KL early-stop, 2-3 epochs then discard)",
+                "Add per-generation behavioral telemetry + 50% mirror / 50% frozen multi-objective historical pool + random seat preference nudges + lead/margin objective conditioning",
             ]
             p2 = [
-                "Distill microsecond FastOppNet + JS/Rust WASM SIMD export with 1e-6 numerical parity tests",
+                "Deploy Two-Speed Progressive Multi-World Racing in single-thread CPU WASM: int16 SIMD tiny rollout net (<100 us/eval, fp32 tie-break), full evaluator at root & mid-horizon steps 4-8 (e.g. steps 6 & 8), staged deals 1->32 with tightening gaps, within-turn action pairing, and diverse neural opponent ensemble",
             ]
             alternatives = [
                 {
                     "rank": 2,
+                    "methodology": "Pure Multi-Seat IS-MCTS + Playout Cap Randomization (25% full / 75% fast value-only)",
+                    "switch_if": "Branching is modest (<=150), deal variance is low, and GPU MCTS already sustains hundreds of games/min without hitting throughput starvation.",
+                },
+                {
+                    "rank": 3,
                     "methodology": "Domain Lookahead + Offline GBDT/Tiny-MLP (Recipe A)",
                     "switch_if": "Time budget is <1 week or GPU is unavailable.",
-                }
+                },
             ]
             rejected = [
-                {"methodology": "Starting Day 1 with Entity Transformer", "why": "Halves debugging throughput while features and action schemas are still changing."},
-                {"methodology": "Strict AlphaZero promotion gate / PFSP league / 4P Gumbel", "why": "Burns 30-50% wall-clock on noisy 4P outcomes with repeatedly neutral/negative ROI."},
+                {"methodology": "Compressed grids/city-level GNNs + 800-dim flat vectors or widening/deepening before atomic entity tables", "why": "Loses ~25x sample efficiency and fails 100-game overfit / ablation checks vs lossless 1-row-per-entity tables."},
+                {"methodology": "50% TD/search-bootstrapped value targets in delayed-scoring Euros", "why": "Causes self-grading stagnation where same-state move ranking stays flat for dozens of generations."},
+                {"methodology": "Pure 4-copy mirror PPO without behavioral telemetry or frozen multi-objective opponents", "why": "Silently collapses into degenerate self-play equilibria that beat older self while gaining 0 vs external benchmarks."},
+                {"methodology": "Heavy 8M full-size network on every leaf of a 4-world CPU MCTS tree", "why": "2-3x slower per move on CPU while leaving deal-sampling noise above the true top-1/top-2 gap and suffering 1-step horizon illusion."},
             ]
 
     # ---------------- T4B ----------------
