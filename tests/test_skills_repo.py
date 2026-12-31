@@ -272,12 +272,33 @@ class TestScripts(unittest.TestCase):
         ]
 
         heading_re = re.compile(r"^#{1,6}\s+(.+?)\s*$", re.MULTILINE)
+        arch_cases_path = SKILLS_DIR / "boardgame-ai-architect" / "references" / "case-studies.md"
+        trainer_cases_path = SKILLS_DIR / "boardgame-ai-trainer" / "references" / "case-studies.md"
+        self.assertTrue(arch_cases_path.exists(), "Missing architect case-studies.md")
+        self.assertTrue(trainer_cases_path.exists(), "Missing trainer case-studies.md")
+        arch_case_headings = set(heading_re.findall(arch_cases_path.read_text(encoding="utf-8")))
+        trainer_case_headings = set(heading_re.findall(trainer_cases_path.read_text(encoding="utf-8")))
+
+        valid_routes = {
+            "ROUTE_1_SEARCH_NNUE",
+            "ROUTE_2_NEURAL_MCTS",
+            "ROUTE_3_ENTITY_PPO_RL",
+            "ROUTE_4_EQUILIBRIUM_BELIEF",
+            "ROUTE_5_PRAGMATIC_FAST_TRACK",
+        }
+        seen_routes: set[str] = set()
+        seen_cases: set[str] = set()
 
         for expected_tier, expected_recipe_id, expected_kw, cli_args in cases:
             out = self._run_py(script, [*cli_args, "--format", "json"])
             bp = json.loads(out)
-            self.assertEqual(bp["schema_version"], "1.1")
+            self.assertEqual(bp["schema_version"], "1.2")
             dec = bp["architecture_decision"]
+            self.assertIn(dec["canonical_route"], valid_routes, f"Invalid route for {expected_recipe_id}")
+            seen_routes.add(dec["canonical_route"])
+            self.assertTrue(dec["route_name"], f"Empty route_name for {expected_recipe_id}")
+            self.assertTrue(dec["opinionated_rationale"], f"Empty rationale for {expected_recipe_id}")
+            self.assertTrue(dec["pushback_against_common_mistake"], f"Empty pushback for {expected_recipe_id}")
             self.assertEqual(dec["complexity_tier"], expected_tier, f"Failed tier for {cli_args}")
             self.assertEqual(dec["selected_recipe_id"], expected_recipe_id, f"Failed recipe_id for {cli_args}")
             self.assertIn(expected_kw, dec["primary_methodology"], f"Missing {expected_kw} for {cli_args}")
@@ -288,6 +309,12 @@ class TestScripts(unittest.TestCase):
             self.assertTrue(dec["p2_m4_finishers"], f"Empty P2 finishers for {expected_recipe_id}")
             self.assertTrue(dec["ranked_alternatives"], f"Empty ranked_alternatives for {expected_recipe_id}")
             self.assertTrue(dec["explicitly_rejected"], f"Empty explicitly_rejected for {expected_recipe_id}")
+
+            # Verify worked_case_reference exists verbatim in BOTH self-contained casebooks
+            case_ref = dec["worked_case_reference"]
+            seen_cases.add(case_ref)
+            self.assertIn(case_ref, arch_case_headings, f"Case {case_ref!r} missing in architect case-studies.md")
+            self.assertIn(case_ref, trainer_case_headings, f"Case {case_ref!r} missing in trainer case-studies.md")
 
             ref_path = SKILLS_DIR / "boardgame-ai-trainer" / dec["archetype_reference"]
             self.assertTrue(ref_path.exists(), f"Missing archetype ref: {ref_path}")
@@ -302,6 +329,10 @@ class TestScripts(unittest.TestCase):
                 self.assertTrue(supp_path.exists(), f"Missing supplementary ref: {supp_path}")
             if bp["game_profile"]["content_pool_size"] != "none":
                 self.assertIn("references/card-driven-training.md", dec.get("supplementary_references", []))
+
+        # Ensure all 5 canonical routes and all 7 worked cases are covered with zero dead entries
+        self.assertEqual(seen_routes, valid_routes, f"Missing routes in test coverage: {valid_routes - seen_routes}")
+        self.assertEqual(len(seen_cases), 7, f"Expected all 7 worked cases covered, got {len(seen_cases)}")
 
     def test_eval_power_all_subcommands(self) -> None:
         script = SKILLS_DIR / "boardgame-ai-trainer" / "scripts" / "eval_power.py"

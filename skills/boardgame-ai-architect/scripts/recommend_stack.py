@@ -16,6 +16,285 @@ import json
 from typing import Any, Dict, List, Tuple
 
 
+ROUTE_NAMES: Dict[str, str] = {
+    "ROUTE_1_SEARCH_NNUE": "Route 1 — Search + Tiny Cache-Resident NNUE",
+    "ROUTE_2_NEURAL_MCTS": "Route 2 — Neural-Guided MCTS / KataGo-Style Search",
+    "ROUTE_3_ENTITY_PPO_RL": "Route 3 — High-Throughput Direct Policy RL (Entity PPO / CTDE / DMC)",
+    "ROUTE_4_EQUILIBRIUM_BELIEF": "Route 4 — Game-Theoretic Equilibrium & Belief Learning (CFR / OBL)",
+    "ROUTE_5_PRAGMATIC_FAST_TRACK": "Route 5 — Pragmatic Zero-GPU Fast Track (Lookahead + CMA-ES / GBDT)",
+}
+
+# Opinionated 5-route doctrine metadata keyed by selected_recipe_id.
+# Every `worked_case_reference` MUST match a `## ` heading verbatim in BOTH
+# `boardgame-ai-architect/references/case-studies.md` and
+# `boardgame-ai-trainer/references/case-studies.md`.
+RECIPE_DOCTRINE: Dict[str, Dict[str, str]] = {
+    "T0-AB-BITBOARD": {
+        "canonical_route": "ROUTE_1_SEARCH_NNUE",
+        "opinionated_rationale": (
+            "Bitboard Negamax Alpha-Beta evaluates 1M-50M nodes/sec on CPU and solves or masters small "
+            "deterministic 2P games in minutes with zero training infrastructure."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse neural RL or heavyweight MCTS here — writing a PPO or ResNet pipeline for a small "
+            "2P perfect-info game adds 100x complexity for strictly worse tactical depth."
+        ),
+        "worked_case_reference": "Case 1: 2P Deterministic-Within-Round Tactical Euro (Route 1 — Search + Tiny NNUE)",
+    },
+    "T1-NNUE-AB": {
+        "canonical_route": "ROUTE_1_SEARCH_NNUE",
+        "opinionated_rationale": (
+            "Deep 10-25 ply tactical forcing lines reward microsecond int16 leaf evaluation multiplied by "
+            "selective Alpha-Beta pruning (LMR/RFP/FP + L3-fit TT) far more than slower GPU MCTS."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse widening the NNUE purely on offline val_loss or swapping to pure PPO — on equal "
+            "wall-clock time, small-fast-deep beats big-slow-shallow every time."
+        ),
+        "worked_case_reference": "Case 1: 2P Deterministic-Within-Round Tactical Euro (Route 1 — Search + Tiny NNUE)",
+    },
+    "T2A-NNUE-AB": {
+        "canonical_route": "ROUTE_1_SEARCH_NNUE",
+        "opinionated_rationale": (
+            "On 2P deterministic-within-round tactical games (<=80 moves), a <30 KB L1/L2-cache-resident "
+            "int16 NNUE inside Alpha-Beta reaches 10M+ nodes/sec on a laptop CPU and achieves superhuman "
+            "play in ~1 week — beating heavyweight neural MCTS by an order of magnitude in wall-clock ROI."
+        ),
+        "pushback_against_common_mistake": (
+            "Push back firmly against the 'Go Hammer' trap (ResNet + KataGo MCTS + RL). Heavy neural MCTS "
+            "runs 1,000x fewer nodes/sec here and routinely stalls for months on compact tactical Euros."
+        ),
+        "worked_case_reference": "Case 1: 2P Deterministic-Within-Round Tactical Euro (Route 1 — Search + Tiny NNUE)",
+    },
+    "T2A-CPU-AZ": {
+        "canonical_route": "ROUTE_2_NEURAL_MCTS",
+        "opinionated_rationale": (
+            "Once player count reaches 3-4P or branching exceeds Alpha-Beta's comfort zone on compact "
+            "states (<=300 inputs), a compiled Rust normalization-free 4x256 MLP + exact eval memo + "
+            "pre-deal boundary stopping makes pure-CPU AlphaZero viable and zero-server WASM deployable."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse calling Python/PyTorch per MCTS leaf on CPU (10x dispatch overhead) and refuse rolling "
+            "champions' pools (2x-3x Elo inflation); cap sample reuse to 2x-4x from Day 1."
+        ),
+        "worked_case_reference": "Case 2: 2-4P Compact Round-Based Euro on CPU/WASM (Route 2A — Compact AlphaZero)",
+    },
+    "T2A-GPU-AZ": {
+        "canonical_route": "ROUTE_2_NEURAL_MCTS",
+        "opinionated_rationale": (
+            "With 3-4 players or wider public-board branching plus a consumer GPU, compact neural MCTS "
+            "paired with KataGo's Playout Cap Randomization and training-only auxiliary heads delivers "
+            "strong multi-seat play without handcrafted heuristics."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse launching Day 1 with a 10M+ Transformer or using Gumbel search at >=1,000 sims "
+            "(PUCT beats Gumbel at high budgets; keep Gumbel strictly for <=200-sim regimes)."
+        ),
+        "worked_case_reference": "Case 2: 2-4P Compact Round-Based Euro on CPU/WASM (Route 2A — Compact AlphaZero)",
+    },
+    "T1-KATAGO": {
+        "canonical_route": "ROUTE_2_NEURAL_MCTS",
+        "opinionated_rationale": (
+            "Large-branching 2P spatial territory grids break Alpha-Beta and starve vanilla binary-outcome "
+            "AlphaZero; KataGo's Global Pooling + Playout Cap + Ownership/Score heads converge 5x-20x faster."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse vanilla binary-win/loss AlphaZero (wastes 5x-20x GPU compute) and refuse model-free "
+            "PPO (collapses on spatial ladders and tactical territory reading)."
+        ),
+        "worked_case_reference": "Case 3: 2P Large Spatial Territory Board (Route 2B — Direct KataGo Paradigm)",
+    },
+    "T4A-ZERO-ISMCTS": {
+        "canonical_route": "ROUTE_2_NEURAL_MCTS",
+        "opinionated_rationale": (
+            "Without verified human replays on a 4P heavy Euro with a single GPU, byte-identical Rust "
+            "IS-MCTS + Playout Cap + multi-seat score-margin utility is the proven zero-data path — "
+            "starting on a fast 512x4 MLP and migrating to a compact Entity Transformer only after diagnosis."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse starting Day 1 with an Entity Transformer, strict promotion gates, PFSP leagues, or "
+            "200-game 4P evaluations — every single one burns GPU weeks or produces statistical mirages."
+        ),
+        "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
+    },
+    "T4A-PROPOSER-CRN-PPO": {
+        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
+        "opinionated_rationale": (
+            "When verified human replays already exist on a huge-prompt Eurogame, a whole-game-split "
+            "2-Level Action Proposer + Same-Seed CRN-GRPO/PPO + KL anchor bypasses weeks of blind exploration "
+            "and slashes card/setup luck variance."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse unanchored RL from random weights when verified replays exist, and refuse splitting "
+            "main actions (neural) from nested sub-prompts (separate heuristics)."
+        ),
+        "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
+    },
+    "T4A-GRAPH-HYBRID-RL": {
+        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
+        "opinionated_rationale": (
+            "Verified replays on a graph/network economic Euro unlock archetype-balanced SL cold-start "
+            "followed by Same-Seed CRN-GRPO + CTDE Privileged Critic + anti-feeding table-mean utility, "
+            "scaling cleanly to a 2-hop Hetero-GNN once M2 matures."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse unverified/undo-contaminated replay splits and refuse pure score-chasing rewards that "
+            "accidentally feed shared network infrastructure to non-leading rivals."
+        ),
+        "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
+    },
+    "T2B-MASKABLE-PPO": {
+        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
+        "opinionated_rationale": (
+            "Heavy dice and hidden-goal variance in 3-4P Euros makes deep deterministic trees noisy and "
+            "slow; vectorized GIL-free Maskable PPO with a 20-30% historical opponent pool and optional "
+            "CTDE critic handles stochasticity directly at high throughput."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse forcing deep Alpha-Beta or high-sim deterministic MCTS through high-variance dice "
+            "rolls and hidden multiplayer objectives."
+        ),
+        "worked_case_reference": "Case 5: High-Stochasticity & Massive-Content Card/Lobby Games (Route 3 — Entity PPO + CTDE)",
+    },
+    "T3B-DMC": {
+        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
+        "opinionated_rationale": (
+            "When legal moves are dynamic combinatorial card subsets without human replays, scoring "
+            "Q(state, candidate_action) with pure Monte-Carlo returns (DMC) eliminates fixed-head "
+            "explosion and tree-search bottlenecks with minimal code complexity."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse fixed-output-head AlphaZero MCTS over combinatorial card plays — the branching factor "
+            "and dynamic subset space starve tree expansion."
+        ),
+        "worked_case_reference": "Case 5: High-Stochasticity & Massive-Content Card/Lobby Games (Route 3 — Entity PPO + CTDE)",
+    },
+    "T3B-SL-ORACLE-PPO": {
+        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
+        "opinionated_rationale": (
+            "Thousands of verified high-rank card replays immediately bootstrap tile/card efficiency via "
+            "whole-game-split SL, while a training-only CTDE/Oracle critic + KL-anchored PPO refines "
+            "endgame rank payoff without catastrophic forgetting."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse throwing away thousands of verified replays to grind pure zero self-play from scratch, "
+            "and refuse step-level random train/val splits that leak game identity."
+        ),
+        "worked_case_reference": "Case 5: High-Stochasticity & Massive-Content Card/Lobby Games (Route 3 — Entity PPO + CTDE)",
+    },
+    "T4B-SEG-PPO-CTDE": {
+        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
+        "opinionated_rationale": (
+            "400-1,000 step multi-phase runs with 250-10,000+ cards make per-step MCTS impossible; "
+            "Entity-Set Transformer + Dynamic Candidate Scoring + Async Segmented PPO (64-step segments) + "
+            "Dual-Chain GAE + CTDE is the only scalable direct-RL backbone."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse unsegmented full-episode async PPO (staleness silently deletes early-game acts!) and "
+            "refuse imperative per-card if/else spaghetti instead of an authoritative host or Card IR."
+        ),
+        "worked_case_reference": "Case 5: High-Stochasticity & Massive-Content Card/Lobby Games (Route 3 — Entity PPO + CTDE)",
+    },
+    "T4B-CALIBRATED-META-PPO": {
+        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
+        "opinionated_rationale": (
+            "4-8P real-time lobbies with strict turn clocks require pure-policy forward passes (<50 ms), "
+            "and training against Reality-Calibrated Opponent Libraries prevents insular self-play metas "
+            "that crumble against real ladder builds."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse pure insular self-play on 8P live-meta auto-battlers and veto deep MCTS under "
+            "real-time turn timers (<100 ms)."
+        ),
+        "worked_case_reference": "Case 5: High-Stochasticity & Massive-Content Card/Lobby Games (Route 3 — Entity PPO + CTDE)",
+    },
+    "T3A-CFR-EQUILIBRIUM": {
+        "canonical_route": "ROUTE_4_EQUILIBRIUM_BELIEF",
+        "opinionated_rationale": (
+            "When deception and mixed strategies are core, regret minimization over information sets "
+            "(MCCFR -> DeepCFR -> ReBeL) directly drives exploitability down toward Nash equilibrium."
+        ),
+        "pushback_against_common_mistake": (
+            "HARD VETO on naive determinized MCTS / PIMC — Strategy Fusion and Non-Locality make PIMC "
+            "trivially exploitable in bluffing games regardless of simulation count."
+        ),
+        "worked_case_reference": "Case 6: Bluffing-Critical & Cooperative Hidden-Info Games (Route 4 — Equilibrium & Belief)",
+    },
+    "T3A-COOP-OBL": {
+        "canonical_route": "ROUTE_4_EQUILIBRIUM_BELIEF",
+        "opinionated_rationale": (
+            "In pure cooperative hidden-info games, Off-Belief Learning / Other-Play breaks arbitrary "
+            "symmetry conventions so the agent actually coordinates with humans and unseen partners."
+        ),
+        "pushback_against_common_mistake": (
+            "HARD VETO on naive self-play PPO / AlphaZero — it invents brittle secret conventions that "
+            "score high in self-play and collapse to near-zero in zero-shot cross-play."
+        ),
+        "worked_case_reference": "Case 6: Bluffing-Critical & Cooperative Hidden-Info Games (Route 4 — Equilibrium & Belief)",
+    },
+    "T1-GRID-MCTS-CMAES": {
+        "canonical_route": "ROUTE_5_PRAGMATIC_FAST_TRACK",
+        "opinionated_rationale": (
+            "Without a GPU (or on an hours budget), a compiled grid engine + 10-30 connectivity/territory "
+            "features + CMA-ES ships a credible opponent immediately without stalling on CPU CNN FLOPs."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse CPU-only deep CNN/KataGo self-play — either ship this pragmatic baseline now or "
+            "provision a T2+ GPU before starting KataGo."
+        ),
+        "worked_case_reference": "Case 7: Zero-GPU / Hours-Budget / Browser WASM Fast Track (Route 5 — Lookahead + CMA-ES / GBDT)",
+    },
+    "T2A-SEARCH-CMAES": {
+        "canonical_route": "ROUTE_5_PRAGMATIC_FAST_TRACK",
+        "opinionated_rationale": (
+            "When target strength is casual/strong-club or time budget is measured in hours, 10-30 clean "
+            "domain features tuned via paired CMA-ES inside a fast compiled search ships in 2-8 hours "
+            "at 10x lower engineering risk than neural training."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse spinning up neural self-play or GPU RL pipelines for a casual bot or same-day deadline."
+        ),
+        "worked_case_reference": "Case 7: Zero-GPU / Hours-Budget / Browser WASM Fast Track (Route 5 — Lookahead + CMA-ES / GBDT)",
+    },
+    "T2B-CPU-LOOKAHEAD-GBDT": {
+        "canonical_route": "ROUTE_5_PRAGMATIC_FAST_TRACK",
+        "opinionated_rationale": (
+            "On CPU-only high-stochasticity multiplayer games, shallow 1-2 turn sampled-world lookahead "
+            "paired with CMA-ES or an offline GBDT value fit trains in minutes and respects real compute limits."
+        ),
+        "pushback_against_common_mistake": (
+            "Refuse deep deterministic trees over heavy dice variance and refuse CPU-only deep PPO."
+        ),
+        "worked_case_reference": "Case 7: Zero-GPU / Hours-Budget / Browser WASM Fast Track (Route 5 — Lookahead + CMA-ES / GBDT)",
+    },
+    "T4A-CPU-LOOKAHEAD-GBDT": {
+        "canonical_route": "ROUTE_5_PRAGMATIC_FAST_TRACK",
+        "opinionated_rationale": (
+            "For heavy 100-300 card Eurogames on CPU-only or zero-server browser WASM, bounded 2-turn/"
+            "continuation lookahead + 1-ply opponent forecast + offline GBDT residual value & tiny 48-unit "
+            "MLP ranker ships a strong browser bot in days with zero inference servers."
+        ),
+        "pushback_against_common_mistake": (
+            "HARD VETO on CPU-only deep RL / neural self-play for heavy T4A Eurogames — it will never "
+            "converge on a laptop, whereas offline GBDT + Rust/WASM lookahead ships reliably in days."
+        ),
+        "worked_case_reference": "Case 7: Zero-GPU / Hours-Budget / Browser WASM Fast Track (Route 5 — Lookahead + CMA-ES / GBDT)",
+    },
+    "T4B-SCOPED-LOOKAHEAD": {
+        "canonical_route": "ROUTE_5_PRAGMATIC_FAST_TRACK",
+        "opinionated_rationale": (
+            "Full-content T4B deep RL needs 1B+ decisions and a T3/T4 GPU; on CPU-only, lock down the "
+            "Declarative Card IR + scenario suite + curated mini-pool heuristic/lookahead bot first."
+        ),
+        "pushback_against_common_mistake": (
+            "HARD VETO on full-pool deep RL on CPU-only hardware — narrow scope and verify engine parity "
+            "until T3+ GPU compute is provisioned."
+        ),
+        "worked_case_reference": "Case 7: Zero-GPU / Hours-Budget / Browser WASM Fast Track (Route 5 — Lookahead + CMA-ES / GBDT)",
+    },
+}
+
+
 def classify_complexity(game: Dict[str, Any]) -> str:
     players = int(game["player_count"])
     info = game["information_model"]
@@ -913,11 +1192,20 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
     if game["content_pool_size"] != "none" or topology == "entity_set":
         supplementary_refs.append("references/card-driven-training.md")
 
+    doctrine = RECIPE_DOCTRINE[recipe_id]
+    canonical_route = doctrine["canonical_route"]
+    route_name = ROUTE_NAMES[canonical_route]
+
     decision = {
+        "canonical_route": canonical_route,
+        "route_name": route_name,
         "complexity_tier": tier,
         "selected_recipe_id": recipe_id,
         "archetype_reference": archetype_ref,
         "selected_recipe_section": recipe_section,
+        "worked_case_reference": doctrine["worked_case_reference"],
+        "opinionated_rationale": doctrine["opinionated_rationale"],
+        "pushback_against_common_mistake": doctrine["pushback_against_common_mistake"],
         "supplementary_references": supplementary_refs,
         "engine_integration_pattern": engine_pattern,
         "primary_methodology": primary,
@@ -935,7 +1223,7 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
     }
 
     return {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "game_profile": game,
         "hardware_profile": hw,
         "data_profile": data,
@@ -951,6 +1239,13 @@ def format_markdown(bp: Dict[str, Any]) -> str:
     lines = [
         f"# AI Architecture Blueprint: {g['name']}",
         "",
+        "## The Call (Opinionated Verdict)",
+        f"- **Canonical Route**: `{a['canonical_route']}` — **{a['route_name']}**",
+        f"- **Committed Primary Stack (`{a['selected_recipe_id']}`)**: {a['primary_methodology']}",
+        f"- **Why This Route Wins**: {a['opinionated_rationale']}",
+        f"- **Pushback (Do NOT Fall For This Trap)**: {a['pushback_against_common_mistake']}",
+        f"- **Worked Case Study**: `references/case-studies.md` -> **{a['worked_case_reference']}**",
+        "",
         "## Input Profile",
         f"- **Game**: {g['player_count']}P | info=`{g['information_model']}` | stoch=`{g['stochasticity']}` | "
         f"round_boundary_chance=`{g.get('round_boundary_chance', False)}` | "
@@ -960,9 +1255,8 @@ def format_markdown(bp: Dict[str, Any]) -> str:
         f"- **Hardware**: `{h['compute_tier']}`",
         f"- **Data & Engine**: existing_engine=`{d['existing_engine']}` | human_replays=`{d['human_replays']}` | live_stats=`{d.get('has_live_opponent_stats', False)}`",
         "",
-        "## Committed Primary Stack (Priority #1)",
+        "## Technical Spec & Handoff Anchors",
         f"- **Complexity Tier**: `{a['complexity_tier']}`",
-        f"- **Selected Recipe ID**: `{a['selected_recipe_id']}`",
         f"- **Trainer File & Exact Section**: `{a['archetype_reference']}` -> **{a['selected_recipe_section']}**",
         *(
             [f"- **Supplementary Guides**: {', '.join(f'`{r}`' for r in a['supplementary_references'])}"]
@@ -970,7 +1264,6 @@ def format_markdown(bp: Dict[str, Any]) -> str:
             else []
         ),
         f"- **Engine Integration**: {a['engine_integration_pattern']}",
-        f"- **Primary Methodology**: {a['primary_methodology']}",
         f"- **Cold-Start Strategy**: {a['cold_start_strategy']}",
         f"- **Model Family**: {a['model_family']}",
         f"- **Inference Search**: {a['search_strategy']}",

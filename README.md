@@ -16,8 +16,36 @@ All guidance is distilled into **abstract, reusable engineering methodology**—
 
 | Skill | Role | Core Capabilities |
 |---|---|---|
-| **`boardgame-ai-architect`** | Infrastructure, Feasibility & Tech Selection | Probes local hardware (`probe_hardware.py`), audits engine integration & replay quality, enforces policy information boundaries & CTDE, runs a **4-layer priority funnel** (Hard Vetoes → Target Strength × Time Budget → Data Leverage → Occam's Razor) to commit to **ONE unambiguous recipe** (`recommend_stack.py`), and emits `ai-blueprint.json` with `P0 / P1 / P2` rollout staging, ranked alternatives, and explicitly rejected traps. |
-| **`boardgame-ai-trainer`** | Training Methodology, Roadmap & Diagnostics | Consumes `ai-blueprint.json`, jumps directly to the single committed `selected_recipe_section` (Alpha-Beta/NNUE, **KataGo**, Tiny L1/L2-Cache NNUE + LMR/RFP/FP, Compact AlphaZero/Gumbel, CMA-ES, GBDT+Search, CFR/DeepCFR/ReBeL, DMC, PPO/CRN-GRPO/CTDE), enforces `P0`-only Day-1 scope across **M0–M4**, computes paired statistical power, Wilson Score 95% CI, SPRT, `reuse-ratio`, `value-panel`, and `log-audit` (`eval_power.py`), budgets wall-clock/storage (`throughput_budget.py`), diagnoses plateaus, and guides distillation & WASM/edge deployment. |
+| **`boardgame-ai-architect`** | Opinionated Infrastructure & Tech-Selection Architect | Probes local hardware (`probe_hardware.py`), audits engine integration & replay quality, enforces policy information boundaries & CTDE, applies the **Opinionated 5-Route Doctrine (`Q1 -> Q5`)** to **push back explicitly** against tempting bad architectures and commit to **ONE unambiguous canonical route & recipe** (`recommend_stack.py`), and emits `ai-blueprint.json` with `P0 / P1 / P2` staging and a matched **Worked Case Study** (`references/case-studies.md`). |
+| **`boardgame-ai-trainer`** | Training Methodology, Roadmap & Diagnostic Coach | Consumes `ai-blueprint.json`, jumps directly to the single committed `selected_recipe_section` and matching **M0–M4 Training & Diagnostic Case Study** (`references/case-studies.md`), enforces `P0`-only Day-1 scope, computes paired statistical power, Wilson Score 95% CI, SPRT, `reuse-ratio`, `value-panel`, and `log-audit` (`eval_power.py`), budgets wall-clock/storage (`throughput_budget.py`), diagnoses plateaus, and guides distillation & WASM/edge deployment. |
+
+---
+
+## The Opinionated 5-Route Doctrine (`Q1 -> Q5`)
+
+Instead of presenting an overwhelming 20-algorithm encyclopedia, this suite collapses every board game AI decision into **5 Canonical Routes**—walk `Q1 -> Q5` in strict order and **stop at the first "YES"**:
+
+```text
+Q1. Missing a faithful headless simulator (UI-only / unverified rewrite)?
+    └─ YES ──► BLOCKED: Build M0 Headless Compiled Engine + Parity Gate FIRST.
+
+Q2. Bluffing/deception equilibrium OR pure cooperative convention-making is core?
+    └─ YES ──► Route 4 — Equilibrium & Belief (MCCFR/DeepCFR/ReBeL or OBL/Other-Play)  [Case 6]
+
+Q3. Time budget = hours, OR target = casual/club, OR (heavy game on CPU-only / zero-server browser)?
+    └─ YES ──► Route 5 — Pragmatic Zero-GPU Fast Track (Lookahead + CMA-ES / GBDT)     [Case 7]
+
+Q4. 2P, deterministic within each turn/round, branching <= 80 (not a large spatial grid)?
+    └─ YES ──► Route 1 — Search + Tiny <30 KB L1/L2 NNUE (Alpha-Beta LMR/RFP/FP)       [Case 1]
+
+Q5. Tree search breaks down (card pool >100, horizon >200, <100 ms timer, heavy dice/4-8P hidden, combinatorial cards)?
+    ├─ YES ──► Route 3 — High-Throughput Direct Policy RL (Entity PPO + CTDE / DMC)    [Case 4, 5]
+    └─ NO  ──► Route 2 — Neural-Guided MCTS / KataGo-Style Search (KataGo / Compact AZ / IS-MCTS) [Case 2, 3, 4]
+```
+
+### Worked Casebooks (Learn by Studying 7 End-to-End Cases)
+- **Architecture Selection & Pushback Casebook**: [skills/boardgame-ai-architect/references/case-studies.md](skills/boardgame-ai-architect/references/case-studies.md) — `Q1 -> Q5` traces, tempting wrong asks we refuse, reproducible CLI commands, and Day-1 `P0` blueprints across all 7 archetypes.
+- **M0–M4 Training & Diagnostic Casebook**: [skills/boardgame-ai-trainer/references/case-studies.md](skills/boardgame-ai-trainer/references/case-studies.md) — concrete failure modes (sawtooth perspective bugs, L3 TT DRAM cliffs, 18× reuse memorization, 2.6M-sample `log-audit` false plateaus, 4P 200-game variance mirages, async PPO early-act staleness drops) and measured fixes.
 
 ---
 
@@ -101,7 +129,8 @@ boardgame-ai-skills/
     │   │   ├── probe_hardware.py            # Zero-dep CPU/GPU/MPS/RAM/Disk tier probe
     │   │   └── recommend_stack.py           # Deterministic stack recommender & blueprint generator
     │   └── references/
-    │       ├── selection-matrix.md
+    │       ├── selection-matrix.md          # 5-Route Doctrine + T0-T4B lookup matrix
+    │       ├── case-studies.md              # 7 Worked Selection & Pushback Case Studies
     │       ├── card-driven-architecture.md  # Universal card-pool representation & 4-quadrant split
     │       ├── engine-integration.md
     │       ├── hardware-sizing.md
@@ -114,6 +143,7 @@ boardgame-ai-skills/
         │   └── throughput_budget.py         # Wall-clock, Playout Cap & disk estimator
         └── references/
             ├── roadmap-milestones.md
+            ├── case-studies.md              # 7 Worked M0-M4 Training & Diagnostic Case Studies
             ├── engineering-invariants.md
             ├── card-driven-training.md      # Cross-cutting card-game training, CRN/CTDE & 2-timescale guide
             ├── evaluation-and-diagnostics.md

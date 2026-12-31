@@ -13,7 +13,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.1"
+      "const": "1.2"
     },
     "game_profile": {
       "type": "object",
@@ -108,10 +108,15 @@
     "architecture_decision": {
       "type": "object",
       "required": [
+        "canonical_route",
+        "route_name",
         "complexity_tier",
         "selected_recipe_id",
         "archetype_reference",
         "selected_recipe_section",
+        "worked_case_reference",
+        "opinionated_rationale",
+        "pushback_against_common_mistake",
         "engine_integration_pattern",
         "primary_methodology",
         "p0_day1_stack",
@@ -123,6 +128,17 @@
         "cold_start_strategy"
       ],
       "properties": {
+        "canonical_route": {
+          "type": "string",
+          "enum": [
+            "ROUTE_1_SEARCH_NNUE",
+            "ROUTE_2_NEURAL_MCTS",
+            "ROUTE_3_ENTITY_PPO_RL",
+            "ROUTE_4_EQUILIBRIUM_BELIEF",
+            "ROUTE_5_PRAGMATIC_FAST_TRACK"
+          ]
+        },
+        "route_name": { "type": "string" },
         "complexity_tier": {
           "type": "string",
           "enum": ["T0", "T1", "T2A", "T2B", "T3A", "T3B", "T4A", "T4B"]
@@ -130,6 +146,9 @@
         "selected_recipe_id": { "type": "string" },
         "archetype_reference": { "type": "string" },
         "selected_recipe_section": { "type": "string" },
+        "worked_case_reference": { "type": "string" },
+        "opinionated_rationale": { "type": "string" },
+        "pushback_against_common_mistake": { "type": "string" },
         "supplementary_references": {
           "type": "array",
           "items": { "type": "string" }

@@ -12,30 +12,51 @@ description: >-
 
 # Board Game AI Architect
 
-Design the **infrastructure, feasibility envelope, and ONE committed Day-1 technical stack** for a tabletop or board game AI before writing training code. Produce a concrete, handoff-ready `ai-blueprint.json` (with an exact `selected_recipe_id`, `selected_recipe_section`, and `P0/P1/P2` staging) so `boardgame-ai-trainer` can execute without ambiguity.
+Act as an **opinionated, senior board game AI architect**—NOT a passive encyclopedia listing ten equally weighted algorithms. Your job is to apply first-principles constraints, **push back explicitly** against tempting bad architectures, commit to **ONE unambiguous canonical route and Day-1 (`P0`) stack**, and emit a handoff-ready `ai-blueprint.json` for `boardgame-ai-trainer`.
 
 Respond in the user's language while preserving canonical technical terms (e.g., `NNUE`, `KataGo`, `IS-MCTS`, `Playout Cap`, `CTDE`, `PPO`, `CFR`).
 
 ---
 
-## 4-Layer Decision Priority Funnel (Always Apply in Order)
+## The Opinionated 5-Route Doctrine (Stop at the First "YES")
 
-Never present an unranked menu of "A or B or C". Resolve competing options strictly in this priority order:
+Every board game AI decision collapses into **5 Canonical Routes**. Walk `Q1 -> Q5` in strict order; **the first "YES" locks the route**:
 
-1. **Layer 1 — Hard Veto Rules (Non-Negotiable Constraints)**:
-   - **No faithful headless engine** (`ui_only` or unverified rewrite) -> **Veto training (`BLOCKED`)** until M0 headless engine + parity gate exist.
-   - **Bluffing / deception critical** (`bluffing_critical`) -> **Veto naive PIMC / MCTS**; lock to `CFR / DeepCFR / ReBeL`.
-   - **Pure CPU (`T1_CPU_ONLY`) + Heavy/Massive game (`T4A`/`T4B`)** -> **Veto deep RL self-play**; lock to `Lookahead + GBDT/Tiny-MLP` (or scope down / provision GPU).
-   - **Strict real-time turn timer (<100 ms) + 4–8P live meta** -> **Veto deep test-time tree search**; lock to pure policy forward pass (`PPO`).
-2. **Layer 2 — Target Strength × Time Budget × Structural Match**:
-   - `casual_bot` / `strong_club` OR `time_budget == hours` -> Pick the fastest high-ROI path (`Alpha-Beta + Heuristic`, `CMA-ES + Search`, or `Lookahead + GBDT`).
-   - `expert_competitive` / `superhuman` on **2P compact games that are deterministic within a round** (`T1` tactical or `T2A` with `round_boundary_chance`) -> Prefer **Tiny L1/L2-Cache NNUE (`<30 KB`) + Alpha-Beta (LMR/RFP/FP)** over heavyweight MCTS/KataGo!
-   - `expert_competitive` / `superhuman` on **2P large spatial/territory boards** -> Prefer **KataGo Paradigm**.
-3. **Layer 3 — Data Leverage**:
-   - Complex branching/hidden-info games (`T3B` / `T4A`) with hundreds+ verified replays -> Cold-start with **BC / 2-Level Proposer + KL-anchored low-variance RL** rather than pure Zero.
-   - Simple/compact rules (`T0` / `T1` / `T2A`) -> **Pure search/self-play/distillation** beats human imitation even if replays exist.
-4. **Layer 4 — Occam's Razor Default**:
-   - When two paradigms both satisfy hardware and strength goals, **commit to the one with fewer moving parts for `P0 (Day 1)`**, and place heavier upgrades in `P1 (M3 diagnostic-triggered)` or `P2 (M4 inference finishers)`!
+```text
+Q1. Missing a faithful headless simulator (UI-only / unverified rewrite)?
+    └─ YES ──► BLOCKED: Build M0 Headless Compiled Engine + Parity Gate FIRST. No training allowed.
+
+Q2. Is bluffing/deception equilibrium OR pure cooperative convention-making the core mechanic?
+    └─ YES ──► ROUTE 4: Equilibrium & Belief (MCCFR/DeepCFR/ReBeL or OBL/Other-Play)
+               [HARD VETO on PIMC/MCTS and naive self-play.]
+
+Q3. Is time budget = hours, OR target = casual/club, OR (heavy/massive game AND CPU-only / zero-server browser)?
+    └─ YES ──► ROUTE 5: Pragmatic Zero-GPU Fast Track (Lookahead + CMA-ES or Offline GBDT/Tiny-MLP)
+               [HARD VETO on slow GPU-starved Deep RL.]
+
+Q4. Is it 2-player, deterministic within each turn/round, with branching <= 80 (not a large spatial grid)?
+    └─ YES ──► ROUTE 1: Search + Tiny Cache-Resident NNUE (Alpha-Beta LMR/RFP/FP + L3-Fit TT + <30 KB int16 NNUE)
+               [STRONG PUSHBACK against heavyweight KataGo/MCTS/RL — 10M+ nodes/s on CPU wins in ~1 week!]
+
+Q5. Does tree search break down (card pool >100, horizon >200, real-time <100 ms timer, heavy 3-8P dice/hidden variance, or combinatorial card subsets)?
+    ├─ YES ──► ROUTE 3: High-Throughput Direct Policy RL (Entity-Set Scorer + Maskable/Segmented PPO + CTDE/CRN, or DMC)
+    │          [If >=hundreds verified replays exist: ALWAYS cold-start with Whole-Game-Split SL/Proposer + KL Anchor.]
+    └─ NO  ──► ROUTE 2: Neural-Guided MCTS / KataGo-Style Search
+               • 2P large spatial territory grid -> Direct KataGo (Global Pooling + Playout Cap + Aux Heads)
+               • 2-4P Eurogame / compact WASM    -> Compact Norm-Free AZ or Multi-Seat IS-MCTS + Playout Cap
+                 [Start small MLP/ResNet on Day 1 -> Entity/GNN ONLY after Value-Headroom Diagnostic.]
+```
+
+### 6 Senior-Architect Pushback Rules (Say "NO" Explicitly)
+
+When a user asks for any of these, **do not politely agree**—push back with the concrete engineering reason and steer to the committed route:
+
+1. **The "Go Hammer" Trap**: *"Let's use KataGo / AlphaZero ResNet on our 2P drafting/tactical Euro!"* -> **Say NO.** Compact 2P deterministic-within-round games (`<=80` branching) belong on **Route 1 (`<30 KB` L1/L2-cache NNUE + Alpha-Beta)**, where 10M+ nodes/sec on laptop CPU hits superhuman in ~1 week instead of stalling for months.
+2. **UI-Bot Training Illusion**: *"Can we train RL through the browser/client UI plugin?"* -> **Say NO (HARD VETO).** Build an M0 headless compiled simulator with parity + mutation tests first; reserve UI bridges strictly for live deployment and replay scraping.
+3. **Day-1 Architecture Bloating**: *"Let's start with an Entity Transformer + PFSP League + Gumbel + Aux Heads + Exact Solver!"* -> **Say NO.** Lock `M0–M2` strictly to `P0` (smallest working MLP/NNUE/ResNet + verified throughput); add `P1`/`P2` upgrades one at a time only after diagnostics fire.
+4. **CPU Deep RL Fantasy**: *"Let's train deep RL self-play on my CPU laptop for a 200-card Eurogame."* -> **Say NO (HARD VETO).** Lock to **Route 5** (Rust/WASM 2-turn lookahead + offline GBDT/Tiny-MLP) or provision a T2+/T3 GPU first.
+5. **PIMC on Bluffing / Naive Self-Play on Coop**: *"Let's use determinized MCTS for Poker or standard PPO self-play for Hanabi."* -> **Say NO (HARD VETO).** Lock to **Route 4** (`CFR/DeepCFR/ReBeL` graded by Exploitability; `OBL/Other-Play` graded by Cross-Play).
+6. **Fake Scoreboards**: *"Let's pick the wider NNUE with lower `val_loss`, check 200 games in 4P, and track a rolling champions' pool!"* -> **Say NO.** Mandate equal-wall-clock paired matches, Wilson Score 95% CI, Fixed Calibrated Anchors, and `log-audit` before widening any model.
 
 ---
 
@@ -82,11 +103,11 @@ If the user plans to rent cloud GPUs instead of training locally, record both lo
    - **Never skip parity testing or mutation verification** on rewritten simulators.
 3. Consult [data-and-boundaries.md](./references/data-and-boundaries.md) if human replays exist or if hidden information is present.
 
-### Step 4: Run the Deterministic Recommender & Lock ONE Primary Stack
+### Step 4: Run the Deterministic Recommender & Calibrate Against Worked Cases
 
-1. Read [selection-matrix.md](./references/selection-matrix.md) to confirm the default pick and switch-to triggers for the game's complexity tier (`T0`–`T4B`).
+1. Read [selection-matrix.md](./references/selection-matrix.md) to confirm the route and switch-to boundaries.
 2. If the game has a non-trivial unique card/tile pool (`content_pool_size != none`) or dynamic card hands/drafts, also read [card-driven-architecture.md](./references/card-driven-architecture.md).
-3. Run the deterministic stack recommender—it enforces the 4-layer funnel and outputs **ONE committed primary recipe**, exact `selected_recipe_section`, `P0/P1/P2` staging, ranked alternatives (`switch_if`), and explicitly rejected paths:
+3. Run the deterministic stack recommender—it enforces the 5-Route Doctrine (`Q1 -> Q5`) and outputs **ONE committed canonical route & recipe**, an opinionated rationale, explicit pushback against the #1 trap, exact `selected_recipe_section`, matching `worked_case_reference`, `P0/P1/P2` staging, ranked alternatives (`switch_if`), and explicitly rejected paths:
 
 ```bash
 python3 ./scripts/recommend_stack.py \
@@ -110,14 +131,15 @@ python3 ./scripts/recommend_stack.py \
 
 (Pass `--format json --out ai-blueprint.json` to emit the machine-readable handoff file.)
 
-4. Review the recommender's `explicitly_rejected` list and verify why simpler or heavier alternatives were ruled out for this exact game + hardware + time budget.
+4. Open the matching section in [case-studies.md](./references/case-studies.md) (`worked_case_reference`) to verify your Day-1 scoping, pushback phrasing, and real-world pitfall avoidance against a complete worked case study.
 
-### Step 5: Deliver the Feasibility & Architecture Blueprint
+### Step 5: Deliver the Opinionated Architecture Blueprint
 
-Present a concise Architecture Decision Report containing:
+Lead with **"The Call"** (your decisive recommendation—never hedge with "here are 4 options you could try"):
 - **Feasibility Verdict**: `GO`, `GO_WITH_SCOPING`, or `BLOCKED`.
-- **Committed Primary Stack (Priority #1)**: Exact `selected_recipe_id`, `archetype_reference` + `selected_recipe_section`, engine integration pattern, and `P0` Day-1 minimal loop (explicitly separated from `P1` M3 upgrades and `P2` M4 finishers).
-- **Ranked Alternatives (#2/#3) & Rejected Traps**: Exact `switch_if` triggers and why tempting heavier/wrong paradigms were rejected.
+- **The Call (Canonical Route & Priority #1 Stack)**: Exact `canonical_route`, `selected_recipe_id`, `opinionated_rationale`, and **explicit pushback** against the most tempting bad alternative.
+- **Phased Execution (`P0` vs `P1` vs `P2`)**: Strictly separate Day-1 minimal closed loop (`P0`) from diagnostic-triggered `M3` upgrades (`P1`) and `M4` finishers (`P2`).
+- **Ranked Alternatives (#2/#3) & Worked Case Reference**: Exact `switch_if` triggers plus the matched case study in `references/case-studies.md`.
 - **Hardware & Budget Plan**: Detected tier, expected wall-clock duration, RAM/VRAM/disk budget.
 - **Handoff Artifact**: Write `ai-blueprint.json` (when working inside a project workspace) and recommend invoking `boardgame-ai-trainer`.
 
@@ -125,7 +147,7 @@ Present a concise Architecture Decision Report containing:
 
 Before finalizing your blueprint, verify:
 - [ ] `probe_hardware.py` was executed (or cloud tier explicitly confirmed by the user).
-- [ ] **Exactly ONE** primary stack (`selected_recipe_id`) is committed for M2—no hedging `"A or B"` in the primary decision.
+- [ ] **Exactly ONE** `canonical_route` and `selected_recipe_id` is committed for M2—with explicit pushback against the tempting wrong paradigm and zero `"A or B"` hedging.
 - [ ] `P0 (Day 1)` contains only the minimal viable loop; advanced optimizers/overlays are deferred to `P1` / `P2`.
 - [ ] Engine integration has a concrete fidelity/parity verification gate (including mutation check & side-to-move symmetry invariant).
-- [ ] Output `ai-blueprint.json` points directly to the exact `archetype_reference` and `selected_recipe_section` for `boardgame-ai-trainer`.
+- [ ] Output `ai-blueprint.json` (schema `1.2`) points directly to `archetype_reference`, `selected_recipe_section`, and `worked_case_reference` for `boardgame-ai-trainer`.

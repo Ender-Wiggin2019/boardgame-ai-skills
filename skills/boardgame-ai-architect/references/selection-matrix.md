@@ -1,10 +1,22 @@
-# Board Game AI Complexity & Technical Selection Matrix
+# Board Game AI Opinionated Selection Doctrine & Matrix
 
-Use this matrix with the **4-Layer Decision Priority Funnel** (`Veto -> Target Strength × Time Budget -> Data Leverage -> Occam's Razor`). Each tier specifies **ONE Default #1 Pick** plus explicit **Switch-To** triggers—never combine competing paradigms into Day-1 code.
+Start with **Section 0 (The 5 Canonical Routes)**—do **NOT** treat Section 1 as an open menu of 20 equal choices. Lock ONE canonical route first via `Q1 -> Q5`, then use Section 1 strictly to confirm parameter caps and engine specs. For end-to-end worked examples, see [case-studies.md](./case-studies.md).
 
 ---
 
-## 1. Complexity Spectrum Matrix (T0 to T4B)
+## 0. The 5 Canonical Routes (Strong-Opinion Backbone)
+
+| Canonical Route | First-Principles Physics Trigger | Committed Default Stack | What We Explicitly Push Back Against | Worked Case Study |
+|---|---|---|---|---|
+| **`ROUTE_1_SEARCH_NNUE`**<br>**Search + Tiny Cache-Resident NNUE** | **2P**, deterministic within each turn/round, branching `<=80`, not a large spatial territory grid (`T0`, tactical `T1`, 2P tactical `T2A`) | Compiled Rust/C++ Negamax Alpha-Beta + **L3-fit TT (~4 MB)** + **`<30 KB` L1/L2-resident `int16` NNUE** + 50/50 search+outcome distillation + LMR/RFP/FP (P1) | **The "Go Hammer" Trap**: forcing heavy KataGo ResNet+MCTS+RL onto compact 2P tactical games; widening NNUEs on offline `val_loss` despite equal-time NPS drop. | `Case 1` |
+| **`ROUTE_2_NEURAL_MCTS`**<br>**Neural-Guided MCTS / KataGo-Style Search** | Alpha-Beta breaks down (**2P large spatial grid**, OR **3–4P public/moderate-hidden Euros**, OR **compact zero-heuristic WASM**), while horizons & turn timers permit tree search | • 2P spatial grid -> **Direct KataGo** (Global Pooling + Playout Cap + Aux Heads)<br>• 2–4P Euro -> **Compact Norm-Free AZ** or **Multi-Seat IS-MCTS + Playout Cap** (start small MLP -> Entity/GNN only after Value-Headroom Diagnostic) | Vanilla binary-outcome AlphaZero (5–20× slower); Day-1 giant Transformers; strict promotion gates / PFSP leagues in noisy 4P games; Gumbel at `>=1,000` sims. | `Case 2`, `Case 3`, `Case 4` |
+| **`ROUTE_3_ENTITY_PPO_RL`**<br>**High-Throughput Direct Policy RL** | Tree search breaks down: **massive card pool (`>100`)**, **horizon `>200`**, **real-time `<100 ms` turn timer**, **heavy dice/hidden variance**, or **combinatorial card subsets** | **Entity-Set / Dynamic Candidate Scorer** + **Maskable / Async Segmented PPO + CTDE / CRN-GRPO** (cold-start via whole-game-split SL/Proposer if verified replays exist; **DMC** for zero-data combinatorial cards) | Full-episode MCTS on 400–1,000 step runs; unsegmented async PPO (drops early game!); fixed flat action heads for cards; insular pure self-play on 8P live-meta games. | `Case 4`, `Case 5` |
+| **`ROUTE_4_EQUILIBRIUM_BELIEF`**<br>**Equilibrium & Belief Learning** | **HARD OVERRIDE**: Bluffing/mixed strategies are core (`bluffing_critical`) OR pure cooperative hidden-info (`cooperative_hidden`) | • Bluffing -> **MCCFR / DeepCFR -> ReBeL** (grade by **Exploitability**)<br>• Coop -> **OBL / Other-Play -> SPARTA** (grade by **Cross-Play**) | **HARD VETO** on naive determinized MCTS / PIMC (Strategy Fusion) and naive self-play PPO on cooperative games (arbitrary secret codes). | `Case 6` |
+| **`ROUTE_5_PRAGMATIC_FAST_TRACK`**<br>**Pragmatic Zero-GPU Fast Track** | **`time_budget == hours`**, OR **`casual_bot`/`strong_club`**, OR **heavy/massive game (`T4A`/`T4B`) on `T1_CPU_ONLY` / zero-server browser** | Compiled Rust/WASM **Bounded Domain Lookahead** + **CMA-ES** (`T1`/`T2A`) OR **Offline GBDT Residual Value + Tiny-MLP Counterfactual Ranker** (`T2B`/`T4A`) | **HARD VETO** on CPU-only deep RL for heavy Eurogames/TCGs; over-engineering a multi-week GPU pipeline for a casual bot or same-day deadline. | `Case 7` |
+
+---
+
+## 1. Detailed Complexity Spectrum Lookup (T0 to T4B)
 
 | Tier & Canonical Archetypes | Core Game-Theoretic Traits | **Default #1 Pick (Committed Day-1 Stack)** | **Switch-To Alternatives (Explicit Trigger Only)** | Ceiling / M4 Finishers | Engine Language & Typical Budget | **Explicitly Do NOT Start With** |
 |---|---|---|---|---|---|---|

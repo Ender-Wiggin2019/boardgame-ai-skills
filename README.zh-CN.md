@@ -16,8 +16,36 @@
 
 | Skill 名称 | 角色定位 | 核心能力 |
 |---|---|---|
-| **`boardgame-ai-architect`** | 基建诊断 & 技术选型架构师 | 自动探测本机算力档位（`probe_hardware.py`）；审计引擎集成模式与回放数据质量；强制校验策略信息边界与 CTDE；通过**四层决策优先级漏斗**（硬否决 → 目标强度×时间预算 → 数据杠杆 → 奥卡姆剃刀）锁定**唯一首选方案**（`recommend_stack.py`），输出带 `P0 / P1 / P2` 分阶段清单、备选切换条件与明确避坑项的 `ai-blueprint.json`。 |
-| **`boardgame-ai-trainer`** | 训练方法论、Roadmap 与排障教练 | 读取 `ai-blueprint.json` 并直达唯一指定的 `selected_recipe_section`（Alpha-Beta/NNUE、**KataGo**、L1/L2 缓存微型 NNUE + LMR/RFP/FP、紧凑型 AlphaZero/Gumbel、CMA-ES、GBDT+搜索、CFR/DeepCFR/ReBeL、DMC、PPO/CRN-GRPO/CTDE），严控 Day-1 仅落地 `P0` 闭环，内置配对评测样本量、Wilson 95% CI、SPRT、样本复用率、无偏去噪价值面板与训练日志审计（`eval_power.py`）及吞吐/磁盘预算（`throughput_budget.py`）。 |
+| **`boardgame-ai-architect`** | 强观点架构师 & 技术选型决策器 | 自动探测本机算力档位（`probe_hardware.py`）；审计引擎集成与回放质量；强制校验策略信息边界与 CTDE；遵循**强倾向五路线原则（`Q1 -> Q5`）**，主动否决常见误区（如对轻量双人桌游乱用围棋大锤、对 CPU 重度游戏幻想深层 RL）并锁定**唯一首选路线与 Day-1 `P0` 技术栈**（`recommend_stack.py`），直连配套**实战案例手册**（`references/case-studies.md`）。 |
+| **`boardgame-ai-trainer`** | 训练执行、排障与诊断教练 | 读取 `ai-blueprint.json` 并直达唯一指定的 `selected_recipe_section` 与**配套 M0–M4 训练排障案例**（`references/case-studies.md`），严控 Day-1 仅落地 `P0` 闭环，内置配对评测样本量、Wilson 95% CI、SPRT、样本复用率、无偏去噪价值面板与训练日志审计（`eval_power.py`）及吞吐/磁盘预算（`throughput_budget.py`）。 |
+
+---
+
+## 强倾向五路线选型方法论（`Q1 -> Q5` 顺序决策，命中即锁定）
+
+不再把 20 种算法平等摊开让人迷茫，整套 Skill 将所有桌游 AI 收敛为**五条高确定性核心路线**，按顺序回答 5 个是非题，**第一个“YES”直接锁定路线**：
+
+```text
+Q1. 缺少忠实的无头规则引擎（仅 UI 插件 / 未经校验的近似重写）？
+    └─ YES ──► BLOCKED：先完成 M0 编译型无头引擎 + 100% 规则一致性门禁，禁止开训。
+
+Q2. 唬牌/混合策略均衡 或 纯合作默契推理 是核心机制？
+    └─ YES ──► 路线 4 — 均衡与信念学习（MCCFR/DeepCFR/ReBeL 或 OBL/Other-Play）        [Case 6]
+
+Q3. 时间预算仅数小时，或目标仅为休闲/俱乐部级，或重度/千卡桌游仅限纯 CPU / 零服务器浏览器？
+    └─ YES ──► 路线 5 — 务实零 GPU 快轨（有界前瞻 + CMA-ES / 离线 GBDT + 微型 MLP）       [Case 7]
+
+Q4. 双人对战 + 回合内确定 + 分支因子 <= 80（非大型空间围地棋盘）？
+    └─ YES ──► 路线 1 — 搜索 + L1/L2 缓存微型 NNUE（Alpha-Beta LMR/RFP/FP + <30KB int16） [Case 1]
+
+Q5. 树搜索失效（卡池 >100、局步 >200、实时 <100ms 倒计时、多人高随机骰牌或组合出牌）？
+    ├─ YES ──► 路线 3 — 高吞吐直接策略 RL（实体集合打分 + 分段/掩码 PPO + CTDE/CRN 或 DMC） [Case 4, 5]
+    └─ NO  ──► 路线 2 — 神经引导 MCTS / KataGo 范式（KataGo / 紧凑型 AlphaZero / IS-MCTS）  [Case 2, 3, 4]
+```
+
+### 7 个端到端典型案例手册（可供直接学习与对照）
+- **选型推演与避坑反驳案例集**：[skills/boardgame-ai-architect/references/case-studies.md](skills/boardgame-ai-architect/references/case-studies.md) — 逐案演示 `Q1 -> Q5` 决策链、如何明确拒绝诱人但错误的方案、可复现 CLI 命令与 Day-1 `P0` 最小闭环。
+- **M0–M4 训练执行与排障突破案例集**：[skills/boardgame-ai-trainer/references/case-studies.md](skills/boardgame-ai-trainer/references/case-studies.md) — 还原真实工程坑位（行棋方视角锯齿 Bug、L3 置换表内存墙、18× 样本复用记忆化、260 万样本 `log-audit` 假平台期、4 人局 200 局噪声陷阱、异步长局早段样本静默丢弃）与实测突破手段。
 
 ---
 

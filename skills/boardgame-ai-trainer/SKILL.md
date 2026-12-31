@@ -21,17 +21,18 @@ Respond in the user's language while preserving canonical technical terms (`Kata
 ### Step 1: Load or Reconstruct the Committed Architecture Blueprint
 
 1. If an `ai-blueprint.json` exists in the workspace (produced by `boardgame-ai-architect`), read `architecture_decision` **first** and lock onto these exact fields:
-   - `selected_recipe_id` — the single committed recipe ID.
+   - `canonical_route` + `selected_recipe_id` — the single committed route and recipe.
    - `archetype_reference` + `selected_recipe_section` — the exact file and heading to execute.
+   - `worked_case_reference` — the matching worked execution & diagnostic case in [case-studies.md](./references/case-studies.md).
    - `p0_day1_stack` — **ONLY** what to implement during `M0–M2`.
    - `p1_m3_upgrades` — gated upgrades to add **one at a time** in `M3` after diagnostics confirm.
    - `p2_m4_finishers` — post-plateau / inference-only finishers reserved strictly for `M4`.
-   - `explicitly_rejected` — do **not** re-open rejected paradigms unless hardware, data, or strength targets change.
+   - `pushback_against_common_mistake` + `explicitly_rejected` — do **not** drift back into rejected paradigms unless hardware, data, or strength targets change.
 2. If no blueprint exists, run `boardgame-ai-architect` (or its `recommend_stack.py` script) first rather than guessing from a menu of algorithms.
 
-### Step 2: Jump Straight to the Single Committed Recipe Section (No Menu Wandering)
+### Step 2: Jump Straight to the Single Committed Recipe Section & Matching Case Study
 
-Follow strict progressive disclosure—open **only** the `archetype_reference` file named in `ai-blueprint.json` and jump directly to `selected_recipe_section` (plus its top `P0 / P1 / P2` priority table):
+Follow strict progressive disclosure—open **only** the `archetype_reference` file named in `ai-blueprint.json` and jump directly to `selected_recipe_section` (plus its top `P0 / P1 / P2` priority table), then read the matching `worked_case_reference` section in [case-studies.md](./references/case-studies.md) to anticipate exact failure modes and diagnostic pivots:
 
 - **T0 / Tactical T1** (Chess, Checkers, Othello, Connect Four): [classic-search-and-nnue.md](./references/archetypes/classic-search-and-nnue.md)
 - **Spatial T1 / Spatial T2** (Go, Hex, large-board abstracts & transferable KataGo techniques): [katago-and-alphazero.md](./references/archetypes/katago-and-alphazero.md)
