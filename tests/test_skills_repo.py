@@ -461,8 +461,25 @@ class TestScripts(unittest.TestCase):
             )
         )
         self.assertAlmostEqual(tb["throughput"]["decisions_per_sec"], 1000.0, places=2)
+        self.assertEqual(tb["throughput"]["games_per_hour"], 36000.0)
         self.assertEqual(tb["playout_cap"]["compute_speedup_vs_always_full"], 2.29)
         self.assertTrue(any("CPU is the bottleneck" in d for d in tb["diagnostics"]))
+
+        # Verify search-locked RL starvation & offline multi-pass rollout caching diagnostics
+        tb_slow = json.loads(
+            self._run_py(
+                script,
+                [
+                    "--format", "json",
+                    "--games-per-min", "10",
+                    "--decisions-per-game", "120",
+                    "--target-decisions", "100000000",
+                    "--offline-rollout-passes", "10",
+                ],
+            )
+        )
+        self.assertTrue(any("Search-locked RL starvation" in d for d in tb_slow["diagnostics"]))
+        self.assertTrue(any("10x compute savings" in d for d in tb_slow["diagnostics"]))
 
 
 if __name__ == "__main__":

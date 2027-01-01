@@ -17,6 +17,20 @@ In late-stage RL (PPO or self-play), training often hits a noisy equilibrium whe
 
 ---
 
+## 1B. Counterfactual Policy-Gradient Refinement & Root-Only Afterstate Judge (Heavy Euros)
+
+When distilling lookahead/rollout discoveries back into fast networks in heavy imperfect-information games, **never use supervised cross-entropy imitation of the noisy rollout `argmax`**—before-states explain only ~1%–2% of candidate variance, so argmax copying repeatedly loses points! Instead, separate distillation into two clean offline-cached stages:
+
+1. **Common-Deal Counterfactual Policy Gradient (Refining Before-State Priors)**:
+   - Sample non-trivial root states once, pick top `K` (`<=8`) legal first words, give all `K` the **exact same reshuffled hidden deal**, and roll out to mid-horizon own actions 4–8 to obtain `y_i` (persist corpus offline across epochs!).
+   - Subtract the old policy's weighted mean `E_old[y]` to obtain `A_i = y_i - E_old[y]`, and maximize `sum(p_new * A) - β * KL(p_old || p_new)` while anchoring later-word logits and value heads.
+2. **Root-Only Within-Decision Afterstate Judge + Legal-Follow-Up Correction**:
+   - Play each candidate through the fast rules engine first, then train a dedicated afterstate judge strictly on **within-decision centered squared error** (subtract per-decision weighted mean from both predictions and targets so capacity focuses 100% on *relative candidate order*).
+   - Freeze the judge and train a lightweight **Correction Head** that cross-attends over the engine's enumerated **legal follow-up action table** (cost + payoff rows) via pairwise Smooth-L1 loss.
+   - **Hard OOD Boundary**: Run this judge + correction **strictly at the root** (single look & within-turn pairs)—never inside deep rollouts!
+
+---
+
 ## 2. Targeted Test-Time Search (Compute Only Where It Matters)
 
 Running deep search at every decision of a 400–800 step game is prohibitively slow for real-time play, yet pure greedy policies make avoidable within-turn ordering and endgame blunders.
@@ -26,10 +40,10 @@ Running deep search at every decision of a 400–800 step game is prohibitively 
 - **Two-Speed Progressive Multi-World Racing (CPU/WASM Time Strategy for Heavy Imperfect-Info Euros)**:
   - Running a heavy full-size dual-head network (5–10M params) on every leaf of a 4-world CPU MCTS tree burns 800–2,000 ms/move while leaving hidden-deal sampling noise (`±12 VP / sqrt(4) = ±6 VP`) larger than the true top-1 vs top-2 move gap (`~3.5 VP`), and shallow 1-step leaves suffer severe horizon illusion on delayed-compound scoring.
   - **Higher-ROI Architecture (2–3× faster on single-thread CPU WASM AND dramatically stronger)**:
-    1. **Asymmetric Two-Speed Networks**: Distill an ultra-fast tiny rollout policy quantized to **`int16` / `int8` SIMD** (`i32x4.dot_i16x8` in WASM, falling back to `fp32` only when top-2 words are close -> **`<100 µs/eval`** on a single CPU thread!) to execute 90%+ of intermediate rollout steps. Call the full evaluator **only at root afterstates and 1–2 mid-horizon checkpoints** (e.g., own actions #6 and #8, averaging steps 4–8 to eliminate 1-step horizon illusion).
-    2. **Successive Halving / Progressive World Doubling**: Score top `12–16` candidates via root afterstate look, then race them through staged world doubling with tightening gap pruning (e.g., `deals = [1, 1, 2, 4, 8, 16, 32]`, `gaps = [30, 20, 16, 12, 8, 5, 3]`, total rollout cap ~`400 games`). Easy turns finish in ~90–170 ms; only the final 2–3 close contenders get 32–64 deals!
-    3. **Within-Turn Multi-Action Pairing**: Whenever a turn has `>=2` actions remaining, expand joint `(action_1, action_2)` pairs at the root (filtered by afterstate gap) before racing.
-    4. **Diverse Neural Opponent Ensemble in Rollouts**: Never populate all simulated rival seats with identical mirror copies (and never fall back to weak heuristics after 1 turn). Sample rivals across **4–5 distinct neural snapshots/objectives** inside the same WASM kernel.
+    1. **Incremental Running-Sum ("NNUE-Style") Multi-Style Rollout Net**: Optimize *compute per move*, not parameter count. Distill a `~2–4M` param rollout net that maintains persistent per-seat first-layer accumulators (`wide` + `entity-part` sums), updates **only changed input indices (`x_new != x_old`)** each move, clones accumulators across sister candidates sharing the same deal, replaces $O(N^2)$ Self-Attention with a tiny channel **MLP-Mixer**, and hosts **4–5 distinct rival styles inside ONE shared trunk** via tiny per-style biases (~3× faster than juggling separate opponent nets, `<100 µs/eval` in `int16`/`fp16` SIMD).
+    2. **Selective Slow Evaluation**: Invoke the **Root-Only Afterstate Judge + Correction** strictly at root candidates/pairs, and call the **main self-play value head ONLY at mid-horizon rollout checkpoints** (own actions #4–8, eliminating 1-step horizon illusion).
+    3. **Successive Halving / Progressive World Doubling (Expected Mean, Never CVaR)**: Score top `12–16` candidates via root afterstate look, then race them through staged world doubling with tightening gap pruning (e.g., `deals = [1, 1, 2, 4, 8, 16, 32]`, total rollout cap ~`400 games`). Always select by **expected mean** across deals (CVaR/worst-quartile selection consistently loses points!). Easy turns finish in ~90–170 ms; only the final 2–3 close contenders get 32 deals!
+    4. **Within-Turn Multi-Action Pairing**: Whenever a turn has `>=2` actions remaining, expand joint `(action_1, action_2)` pairs at the root (filtered by afterstate gap) before racing.
 - **Distilled Microsecond Opponent Model (`FastOppNet`) for Multi-Player Tree Search**:
   - When staying on PUCT MCTS in 3–4P games, distill a tiny microsecond opponent scorer from the main policy so rival turns avoid passive-opponent blind spots at `<10%` latency cost.
 

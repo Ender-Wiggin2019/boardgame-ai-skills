@@ -25,6 +25,7 @@ def estimate_budget(
     full_sims: int,
     fast_sims: int,
     gpu_util_pct: float | None,
+    offline_rollout_passes: int = 1,
 ) -> Dict[str, Any]:
     if decisions_per_game <= 0:
         raise ValueError("decisions_per_game must be > 0")
@@ -88,10 +89,23 @@ def estimate_budget(
             f"Projected wall-clock ({wall_days:.1f} days) exceeds 3 weeks. Prioritize a 3x-6x engine speedup "
             "(compiled Rust/C++ + batched GPU inference) or reduce per-move search via Playout Cap / Gumbel."
         )
+    games_per_hour = gpm * 60.0
+    if target_decisions >= 50_000_000 and games_per_hour < 5_000:
+        diagnostics.append(
+            f"Search-locked RL starvation warning ({games_per_hour:,.0f} games/hr for {target_decisions:,} target decisions): "
+            "if tree search is inside the RL loop on a complex multi-player Euro, decouple Stage-2 RL into "
+            "search-free batched On-Policy PPO (512-1,024 concurrent tables -> 50k-250k+ games/hr on 1 GPU/MPS)."
+        )
+    if offline_rollout_passes > 1:
+        diagnostics.append(
+            f"Multi-pass counterfactual/judge stage ({offline_rollout_passes} passes): generate and persist the "
+            f"rollout corpus ONCE offline instead of regenerating rollouts online per minibatch ({offline_rollout_passes}x compute savings!)."
+        )
 
     return {
         "throughput": {
             "games_per_min": round(gpm, 2),
+            "games_per_hour": round(games_per_hour, 1),
             "decisions_per_sec": round(dps, 2),
             "decisions_per_game": decisions_per_game,
         },
@@ -159,6 +173,12 @@ def main() -> int:
     parser.add_argument("--full-sims", type=int, default=200)
     parser.add_argument("--fast-sims", type=int, default=50)
     parser.add_argument("--gpu-util-pct", type=float, default=None)
+    parser.add_argument(
+        "--offline-rollout-passes",
+        type=int,
+        default=1,
+        help="Number of training passes over counterfactual/judge rollout datasets (>1 triggers offline-cache reminder).",
+    )
     parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
     args = parser.parse_args()
 
@@ -174,6 +194,7 @@ def main() -> int:
         full_sims=args.full_sims,
         fast_sims=args.fast_sims,
         gpu_util_pct=args.gpu_util_pct,
+        offline_rollout_passes=args.offline_rollout_passes,
     )
     print(json.dumps(report, indent=2) if args.format == "json" else format_markdown(report))
     return 0

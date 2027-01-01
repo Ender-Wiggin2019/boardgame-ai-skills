@@ -72,7 +72,7 @@ Card-driven games frequently receive balance changes, new expansions, or newly d
 2. **Pick the Mainline by Compute × Horizon × Opponent Type (M1–M2)**:
    - *CPU-only / pure-browser*: Rust bounded lookahead + GBDT residual value & tiny-MLP counterfactual ranker.
    - *1 GPU + verified human replays*: Whole-game-split BC / 2-level proposer -> KL-anchored same-seed CRN-GRPO/PPO + CTDE.
-   - *1 GPU + zero replays + short/mid horizon (<=150 steps)*: Rust fast engine + IS-MCTS + Playout Cap (MLP first -> Entity Transformer).
+   - *1 GPU + zero replays + short/mid horizon (<=150 steps)*: Zero-alloc Rust/C++ engine + lossless Atomic Entity-Table -> **Stage-1 MCTS bootstrap -> Stage-2 search-free batched PPO** (`50k–250k+ games/hr`, whole-command single PPO clip, pure terminal residuals) + orthogonal root-only afterstate judge & incremental running-sum rollout net (only stay in pure IS-MCTS + Playout Cap if branching is modest `<=150` and deal variance is low).
    - *Workstation/Multi-GPU + long horizon (400+ steps) or 8P meta*: Async Segmented PPO + Dual-Chain GAE / Reality-Calibrated Opponent Libraries + CTDE.
 3. **Establish Powered Paired Duplicate-Deal Evaluation (M1)**: Never evaluate card games on 100–200 unpaired shuffles; size paired duplicate-seed benchmarks via `scripts/eval_power.py`.
 4. **Diagnose Before Scaling (M3)**: Profile throughput first, inspect per-phase intake & macro entropy, and run the **Value-Headroom Diagnostic** before upgrading from MLP to Entity-Set Transformer.
