@@ -47,8 +47,9 @@
 
 *Why this beats the "Go-Hammer" trap*: On 2-player tactical modern Eurogames that are deterministic within a round with moderate branching (`<=80` moves), copying a heavyweight Go-style ResNet + MCTS + RL pipeline burns weeks on GPU overhead and frequently stalls. A **tiny CPU-cache-resident quantized NNUE paired with selective Alpha-Beta** evaluates **10M–13.5M nodes/sec on a consumer laptop CPU (zero GPU)** and reaches superhuman play in **~1 week**.
 
-### 1. Tiny L1/L2-Cache-Resident Network (`<30 KB int16`)
-- **Feature Vector (~150–250 floats/ints)**: Encode structured public board state + **engine-precomputed deterministic round-end scoring projections** (immediate score deltas, pending penalty totals, completion progress, remaining pool counts)—strictly from the **`side_to_move`** perspective (`[STM_features, OPP_features, shared_public_features]`).
+### 1. Tiny L1/L2-Cache-Resident Network (`<30 KB int16`) & Canonical Symmetry Collapse
+- **Canonical Symmetry Sorting (`k!` Free State Collapse)**: Whenever the board contains $k$ unordered interchangeable displays/factories/piles, **sort them deterministically into one canonical order inside the engine state and Zobrist hash**! For 5 identical displays, canonical sorting eliminates **$5! = 120\times$** redundant duplicate positions across both Transposition Table probes and neural training—far superior to post-hoc data augmentation alone.
+- **Feature Vector (~150–250 floats/ints)**: Encode canonicalized public board state + **remaining bag/box pool counts** (exact card/tile counting) + **engine-precomputed deterministic round-end scoring projections** (completed-row/column scores, immediate score deltas, pending penalty totals)—strictly from the **`side_to_move`** perspective (`[STM_features, OPP_features, shared_public_features]`). Never make a tiny network waste capacity doing exact addition/subtraction the engine already knows!
 - **Topology**: Keep it intentionally tiny so the **entire parameter set fits inside CPU L1/L2 cache**:
   - Example sweet spot: `~192 -> 64 -> 32 -> 1` (**~14K–20K params**, `<30–40 KB` quantized to `int16`).
   - Use clipped ReLU (`CReLU`/`SCReLU`), SIMD vectorization (`AVX2` / `NEON` / `WASM SIMD`), and zero-input skipping on sparse input slots.

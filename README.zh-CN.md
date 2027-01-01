@@ -45,7 +45,19 @@ Q5. 树搜索失效或卡死 RL 吞吐（卡池 >100、局步 >200、实时 <100
 
 ### 7 个端到端典型案例手册（可供直接学习与对照）
 - **选型推演与避坑反驳案例集**：[skills/boardgame-ai-architect/references/case-studies.md](skills/boardgame-ai-architect/references/case-studies.md) — 逐案演示 `Q1 -> Q5` 决策链、如何明确拒绝诱人但错误的方案、可复现 CLI 命令与 Day-1 `P0` 最小闭环。
-- **M0–M4 训练执行与排障突破案例集**：[skills/boardgame-ai-trainer/references/case-studies.md](skills/boardgame-ai-trainer/references/case-studies.md) — 还原真实工程坑位（行棋方视角锯齿 Bug、L3 置换表内存墙、18× 样本复用记忆化、260 万样本 `log-audit` 假平台期、4 人局 200 局噪声陷阱、异步长局早段样本静默丢弃）与实测突破手段。
+- **M0–M4 训练执行与排障突破案例集**：[skills/boardgame-ai-trainer/references/case-studies.md](skills/boardgame-ai-trainer/references/case-studies.md) — 还原真实工程坑位（行棋方视角锯齿 Bug、L3 置换表内存墙、18× 样本复用记忆化、260 万样本 `log-audit` 假平台期、4 人局 200 局噪声陷阱、异步长局早段样本静默丢弃、落子前 `argmax` 监督蒸馏掉分、强推流派与 CVaR 避险陷阱）与实测突破手段。
+
+### 四支柱架构与参数规模总谱（什么时候**不要**默认上 Transformer）
+
+经过真实超人级桌游 AI 验证的最佳实践表明，制胜关键从来不是盲目堆参数量，而是让**引擎 × 规模 × 参数架构 × 训练方法**精准对齐，把算力转化成最高纯度的搜索深度或自博弈吞吐：
+
+| 游戏规模区间 | 合理参数量 | 实证最优架构（是否该用 Transformer） | 硬件与周期 | 规避的经典大坑 |
+|---|---|---|---|---|
+| **轻量双人战术 / 拿取德式**（分支 `<=80`） | **`1万–5万`**（`<30–100 KB int16`） | **L1/L2 缓存微型 `int16` NNUE** + Alpha-Beta（`LMR/RFP/FP` + `~4 MB` L3 置换表 + $k!$ 规范化排序）。**严禁乱上 Transformer / 围棋 ResNet。** | 笔记本**纯 CPU**（千万节点/秒），**3–7 天** | 围棋大锤陷阱、盲目加宽叶节点网（速度掉 22–44% 导致等时 Elo 倒退） |
+| **紧凑型 2–4 人公开德式 / 浏览器 WASM**（输入 `<=300`） | **`30万–70万`** | **无归一化残差 MLP**（`4×256`）+ 紧凑型 AlphaZero + 精确评估 Memo。除非饱和诊断触发，**不上 Transformer**。 | **纯 CPU** 或单卡 GPU，**2–7 天** | BatchNorm 漂移、Python 逐节点调用、滚动冠军池虚高 Elo |
+| **大型双人空间围地棋盘**（围棋、Hex） | **`100万–4000万`** | **空间 ResNet + Global Pooling**（KataGo 范式）。**不优先用纯 Transformer。** | **1–4 卡 GPU**，**数天–数周** | 仅胜负二值标签的朴素 AZ（慢 5–20 倍） |
+| **重度多实体 3–4 人现代德式**（50–300 实体、延迟计分） | **单角色 `150万–400万`**（正交四网，绝非 800万+ 单体巨兽） | **轻量 `1–2` 层原子实体表 Transformer** + 原始 `asinh` 线性跳连（主策略与仅限根节点的相对裁判）+ 推演端改用 **NNUE 式增量累计和单网多风格 MLP-Mixer**（推演内禁用注意力！）。 | **单张消费级 GPU 或 32–64 GB MPS**，**4–7 天** | 单体全能网、搜索锁死 ExIt、TD 自评、强推高分流派、CVaR 避险、`argmax` 监督蒸馏 |
+| **超大规模卡池 TCG / 牌库构筑 / 8 人自走棋**（250–10,000+ 卡） | **`500万–4000万`** | **深层 `6–8` 层实体集合 Transformer + 动态候选打分** + 异步分段 PPO + CTDE / 现实校准对手库。 | **T3 工作站卡 / T4 多卡集群**，**1–3 周** | 逐卡硬编码 if/else、整局提交早段样本静默丢失、8 人闭门自博弈 |
 
 ---
 

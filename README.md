@@ -45,7 +45,19 @@ Q5. Tree search breaks down OR bottlenecks RL scaling (card pool >100, horizon >
 
 ### Worked Casebooks (Learn by Studying 7 End-to-End Cases)
 - **Architecture Selection & Pushback Casebook**: [skills/boardgame-ai-architect/references/case-studies.md](skills/boardgame-ai-architect/references/case-studies.md) — `Q1 -> Q5` traces, tempting wrong asks we refuse, reproducible CLI commands, and Day-1 `P0` blueprints across all 7 archetypes.
-- **M0–M4 Training & Diagnostic Casebook**: [skills/boardgame-ai-trainer/references/case-studies.md](skills/boardgame-ai-trainer/references/case-studies.md) — concrete failure modes (sawtooth perspective bugs, L3 TT DRAM cliffs, 18× reuse memorization, 2.6M-sample `log-audit` false plateaus, 4P 200-game variance mirages, async PPO early-act staleness drops) and measured fixes.
+- **M0–M4 Training & Diagnostic Casebook**: [skills/boardgame-ai-trainer/references/case-studies.md](skills/boardgame-ai-trainer/references/case-studies.md) — concrete failure modes (sawtooth perspective bugs, L3 TT DRAM cliffs, 18× reuse memorization, 2.6M-sample `log-audit` false plateaus, 4P 200-game variance mirages, async PPO early-act staleness drops, before-state argmax distillation failures, and plan-pushing/CVaR traps) and measured fixes.
+
+### 4-Pillar Scaling & Architecture Law (When *Not* to Default to a Transformer)
+
+Verified superhuman board-game AIs rarely win by throwing maximum parameter count at the problem—they win by matching **Engine × Scale × Parameter Budget × Training Method** so throughput and signal purity multiply together:
+
+| Game Regime | Parameter Budget | Verified Winning Architecture (Transformer Verdict) | Hardware & Wall-Clock | Fatal Trap Avoided |
+|---|---|---|---|---|
+| **Compact 2P Tactical / Drafting Euros** (`<=80` branching) | **`10K–50K`** (`<30–100 KB int16`) | **Tiny L1/L2-resident `int16` NNUE** + Alpha-Beta (`LMR/RFP/FP` + `~4 MB` L3 TT + `k!` canonical sorting). **NO Transformer/ResNet.** | Laptop **CPU-only** (`10M+` nodes/s), **3–7 days** | "Go Hammer" / widening leaf nets (`-22–44%` NPS loses equal-time Elo) |
+| **Compact 2–4P Public Euros / WASM** (`<=300` inputs) | **`300K–700K`** | **Normalization-Free Residual MLP** (`4×256`) + Compact AZ + Exact Eval Memo. **NO Transformer** unless saturation proven. | **CPU-only** or 1 GPU, **2–7 days** | BatchNorm drift, Python-per-leaf dispatch, rolling-pool Elo inflation |
+| **Large 2P Spatial Territory Grids** (Go, Hex) | **`1M–40M`** | **Spatial ResNet + Global Pooling** (KataGo). **NO vanilla Transformer.** | **1–4 GPUs**, **days–weeks** | Binary-only vanilla AZ (`5×–20×` slower) |
+| **Heavy Multi-Entity 3–4P Euros** (`50–300` entities, delayed scoring) | **`1.5M–4M` per role** (4 orthogonal nets) | **Compact `1–2L` Atomic Entity-Table Transformer** + raw `asinh` skip (main policy & root-only judge) + **NNUE-Style Incremental Running-Sum Multi-Style Rollout Mixer** (NO attention in rollouts!). | **1 consumer GPU / 32–64 GB MPS**, **4–7 days** | Monolithic 8M nets, search-locked ExIt, TD self-grading, plan-pushing priors, CVaR, argmax copying |
+| **Massive-Content TCGs / Deck-Builders / 8P Auto-Battlers** (`250–10,000+` cards) | **`5M–40M`** | **Deep `6–8L` Entity-Set Transformer + Dynamic Candidate Scorer** + Async Segmented PPO + CTDE / Reality-Calibrated Libraries. | **T3 Workstation / T4 Cluster**, **1–3 weeks** | Per-card imperative code, unsegmented async PPO staleness, insular 8P self-play |
 
 ---
 

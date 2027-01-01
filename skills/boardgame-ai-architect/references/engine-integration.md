@@ -39,6 +39,9 @@ Whichever pattern (A–D) you select, the headless engine interface must expose 
 6. **Version, Layout Fingerprinting & Per-Load Parity Files**:
    - Embed a SHA-256 fingerprint of rules version + card catalog + observation/action schema in every exported replay, dataset, and model checkpoint. Reject mismatched model/runtime pairs immediately.
    - Ship a compact **parity sidecar file** (reference PyTorch outputs over a fixed corpus of ~32–128 states) alongside every checkpoint and assert exact agreement on **every runtime load** (Rust, WASM, Python).
+7. **Canonical Symmetry Sorting (State Quotienting) & Exact Deterministic Arithmetic Precomputation**:
+   - Whenever a game contains unordered interchangeable containers (e.g., identical market displays/factories, unordered supply piles, indistinguishable hands/draw piles), **sort them into a single canonical order inside the engine state, transposition hash, and observation encoder**. For $k$ symmetric containers, canonical sorting eliminates **$k!$ duplicate states** (e.g., $5! = 120\times$ fewer unique positions)—simultaneously boosting Transposition Table hit rates, search pruning, and neural sample efficiency at zero accuracy cost.
+   - Offload exact deterministic arithmetic (already-settled board points, completed-row scoring projections, remaining bag/deck pool counts, legal cost summaries) directly to the engine so compact networks spend 100% of their capacity on strategy rather than addition and subtraction.
 
 ---
 

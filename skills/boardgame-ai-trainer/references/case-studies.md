@@ -10,7 +10,7 @@ This companion casebook walks through **M0 -> M4 execution, real-world failure m
 - **Core Thesis**: On 2P tactical games (`<=80` branching, deterministic within rounds), **search depth × microsecond CPU evaluation** beats heavy GPU MCTS by orders of magnitude in wall-clock ROI.
 
 ### M0 -> M2 Baseline Execution (`P0` Only)
-1. **Engine & Features (M0)**: Implement zero-allocation Rust/C++ rules with precomputed deterministic round-end scoring features (~150–250 inputs). Run mandatory symmetry test: `|V(encode_stm(s)) + V(encode_stm(swap_seats(s)))| < 1e-4`.
+1. **Engine & Features (M0)**: Implement zero-allocation Rust/C++ rules with **canonical symmetry sorting** of unordered displays/containers (e.g., sorting 5 identical displays eliminates $5!=120\times$ duplicate positions across both TT and training!), remaining pool counts, and precomputed deterministic round-end scoring features (~150–250 inputs). Run mandatory symmetry test: `|V(encode_stm(s)) + V(encode_stm(swap_seats(s)))| < 1e-4`.
 2. **Search + L3-Fit TT (M1–M2)**: Iterative-deepening Negamax Alpha-Beta stopping at the pre-deal round boundary. Sweep TT sizes (`2, 4, 8, 16, 32 MB`) on target CPU; pick the largest size that fits comfortably inside L3 cache (~**4 MB** on typical laptops).
 3. **Tiny Quantized NNUE (M2)**: Train a 3-layer `int16` network (`~192 -> 64 -> 32 -> 1`, ~15K params, `<30 KB` L1/L2-resident) from heuristic Alpha-Beta self-play (random 2–4 opening plies + searched play) using **50% search eval + 50% true terminal outcome**. Target **10M+ nodes/sec** on multi-core laptop CPU.
 
