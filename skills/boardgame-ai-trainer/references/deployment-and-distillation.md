@@ -4,9 +4,9 @@ Once M3 training matures, the final 10–20% of practical competitiveness and pr
 
 ---
 
-## 1. Breaking Post-Plateau Churn via Ensemble Distillation
+## 1. Breaking Late-Stage `T4B` PPO Churn via Ensemble Distillation (Opt-In Niche)
 
-In late-stage RL (PPO or self-play), training often hits a noisy equilibrium where the agent wins/loses coin-flip games inconsistently across snapshots—and simply decaying the learning rate barely reduces policy churn.
+*Scope*: Useful strictly for massive-content `T4B` PPO runs (`400–1,000` steps) that enter a noisy late-stage coin-flip churn plateau. **Not needed** on clean NNUE/Alpha-Beta (`Route 1`) or 4-role decoupled heavy Euros (`Route 3` §1B below, which refine via counterfactual PG + root judge + 32-world racing).
 
 **Proven Recipe (Same-Architecture Ensemble Distillation)**:
 1. Collect 4–8 strong, diverse late-stage checkpoints (from different update steps or seeds with the **same architecture**).

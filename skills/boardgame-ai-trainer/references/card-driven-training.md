@@ -13,14 +13,13 @@ Avoid fixed-dimension one-hot action masks over every possible `(card, target)` 
    - Every visible entity (each card in hand, market/display card, active unit/building/tableau card, passive relic/tech, opponent summary, global state) becomes one token:
      `Token = Type_Emb + CardID_Emb + StaticAttrs + DynamicContext [+ RuleText_Emb]`.
    - Include **engine-precomputed deterministic public consequences** directly in entity/candidate features (effective costs, post-modifier damage/defense, requirement checks, immediate VP/income delta, end-of-turn survival preview).
-2. **Backbone**:
-   - Start M2 with a fast **compact MLP or 2-level proposer** while verifying rules, encoders, and throughput.
-   - Once the pipeline is green and representation bottlenecks appear, upgrade to an **Entity-Set Transformer** (`d=128–256, 4–6L` on T2/T3; `d=384, 8L` on T4). Self-attention directly captures multi-card synergies across zones without hand-coding pairwise interaction tables.
-3. **Dynamic Candidate Scorer**:
-   - The engine enumerates the `M` legal candidates for the current decision (including nested prompts, with multi-select broken into sequential single-choice + confirm).
-   - Each candidate binds to its referenced entity token(s) (e.g., `source_card_token`, `target_token`) plus candidate-specific delta preview features, and a shared scoring head outputs one scalar logit per candidate -> `softmax` forms the policy.
-4. **Pruning Oversized Branching (`M > 50–100`)**:
-   - Prepend a lightweight **2-level Hierarchical Action Proposer** (Level 1: action family; Level 2: option within family), keeping the Top-`K` candidates **plus at least one best candidate from every legal action family** (capping the active set to ~16–24 items without blinding the policy to rare strategic lines).
+2. **Backbone (Match Scale on Day 1—No Throwaway Feature Rewrites)**:
+   - On compact fixed boards (`<=300` inputs), **stay on `<30 KB` NNUE or `~500K` norm-free MLP permanently**—do NOT migrate to a Transformer!
+   - On multi-entity Euros (`50–300` objects), build the **lossless Atomic Entity Table + raw `asinh` skip** (`1–2L`, `d=64–128`, `~1.5–3M`) directly on Day 1 instead of wasting weeks engineering flat MLP features only to throw them away later.
+   - Reserve deep **Entity-Set Transformers** (`d=256–384`, `6–8L`, `5–40M`) strictly for massive `250–10,000+` dynamic card pools (`T4B`).
+3. **Action Space (Prefer Factored Command Grammar Over Lossy Proposers)**:
+   - When you control the rules engine (most board/Euro games), **factor turn commands into rule-masked words emitted in one forward pass** (100% legal coverage, zero lossy truncation, 4× speed)—this replaces 2-level BC action proposers completely.
+   - For massive variable card targets (`T4B`), use a **Dynamic Candidate Scorer** binding candidate tokens to referenced entities. Only prepend a **2-level Hierarchical Action Proposer** as a fallback when an external closed-source binary literally forbids factoring actions.
 
 ---
 
@@ -31,13 +30,11 @@ Shuffle/draw randomness creates huge gradient variance in card games. Combine th
 1. **Strict Viewer-Safe Policy Boundary + Automated Probe**:
    - Policy never sees true deck order (emit own draw pile sorted by card ID / counts), hidden opponent hands, or RNG seeds.
    - Assert `max_abs_diff(policy_logits_normal, policy_logits_zeroed_privileged) == 0.0` in CI and training sanity checks.
-2. **Asymmetric Privileged Critic (CTDE)**:
-   - Feed hidden draw-pile order, upcoming deck/encounters, or opponent hands **only** into a training-time `PrivCritic` (never exported to deployment, never read by test-time search).
-   - Cuts advantage-estimation variance drastically in PPO/GRPO without compromising fair evaluation.
-   - If your deployed agent uses MCTS/lookahead, train a separate **public-view value head** alongside the privileged critic.
-3. **Common Random Numbers (CRN / Same-Seed Rollouts)**:
-   - In RL training (especially heavy card Euros), roll out `K >= 2` trajectories from the **exact same initial setup & shuffle seed** and blend **within-seed group-relative advantage (GRPO-style, ~35%)** with **per-step GAE (~65%)**.
-   - In evaluation, always use **paired duplicate deals** (swapping seats/models on identical card shuffles) so luck cancels out.
+2. **Asymmetric Privileged Critic (CTDE — Opt-In for Extreme Variance Only)**:
+   - **Skip `PrivCritic` by default on 40–150-step numeric-VP Euros** (rules-settled points + 512–1,024-table batched PPO already yield clean gradients with one viewer-safe value head).
+   - Opt in strictly for **400–1,000-step `T4B` deck-builders/TCGs** or **Mahjong-scale draw variance** where advantage variance measurably blocks learning; never export `PrivCritic` to inference.
+3. **Common Random Numbers (CRN — Use Where It Actually Pays)**:
+   - Reserve **Common-Deal CRN** for **Evaluation** (paired duplicate deals) and **Stage-2B Counterfactual Policy-Gradient Refinement** (rolling out `K<=8` competing candidates on the exact same reshuffled deal). You do **not** need complex 35/65 GRPO-GAE seed-coupling inside Stage-1 main self-play once batched search-free PPO hits 50k–250k+ games/hr.
 
 ---
 
@@ -50,31 +47,28 @@ A drafted card or early engine piece rarely scores immediately—its payoff arri
   - Normalize the two advantage chains **independently** and give macro decisions a **higher entropy coefficient** (e.g., `0.05` vs `0.01` for tactical play) so the agent keeps exploring skips, upgrades, and niche synergies.
 - **Segmented Trajectory Submission (Async Long-Run PPO)**:
   - Cut 400–1,000 step episodes into ~64-step segments at clean phase boundaries with value bootstrapping. Otherwise staleness filters silently drop early-game drafting steps while keeping only late-game steps.
-- **Tempo-Residual & Future-Opportunity Auxiliary Targets (Engine-Building Euros)**:
-  - Train auxiliary heads predicting **round-end VP gain (net of deterministic immediate VP)**, **remaining turn opportunities**, or **remaining-turns-adjusted residual score** (`target = anchor - tempo * remaining_turns - current_score`). These provide dense mid-horizon learning signals without distorting terminal win incentives.
+- **Tempo-Residual & Future-Opportunity Auxiliary Heads (Opt-In Only)**:
+  - **Skip auxiliary-head soups on numeric-VP Eurogames** where exact rules-settled points + 4-seat continuous terminal scores already provide dense supervision. Only add residual/opportunity aux heads if a sparse-reward game demonstrably stalls in mid-game value credit assignment.
 - **Outer/Inner Loop Decoupling (Pre-Constructed Deck TCGs)**:
   - Separate **deck construction** (outer loop: evolutionary search, tournament meta balancing, or curated archetype pool) from **in-match play policy** (inner loop: trained across a diverse deck pool with deck-list/archetype conditioning).
 
 ---
 
-## 4. Card-Pool Evolution, Patches & Output-Preserving Surgery
+## 4. Card-Pool Evolution & Balance Patches (Live-Service `T4B` Only)
 
-Card-driven games frequently receive balance changes, new expansions, or newly discovered engine features:
+Only for multi-week live-service games (`T4B`, `250–10,000+` cards) with frequent balance patches—on 3–7 day NNUE or search-free PPO games, simply retrain cleanly from scratch on the updated lossless schema:
 - Maintain an **append-only card vocabulary** (never renumber existing card IDs across versions).
-- When adding new card features, candidate preview channels, or wider layers, use **output-preserving (zero-initialized) surgery** + a fresh optimizer so existing learned card knowledge transfers immediately.
-- When patching game rules or card effects, run **stage-to-stage KL anchoring** (anchoring to the pre-patch checkpoint for the first ~50–100 iterations) to adapt smoothly without catastrophic forgetting.
+- Use **output-preserving (zero-initialized) surgery** + **stage-to-stage KL anchoring (~50–100 iters)** strictly to adapt a multi-week `T4B` checkpoint across balance patches without catastrophic forgetting.
 
 ---
 
-## 5. Universal 6-Step Execution Playbook for Any New Card-Driven Game
+## 5. Universal 5-Step Execution Playbook for Card-Driven Games
 
-1. **Lock Engine Fidelity & Unified Candidates (M0)**: Authoritative headless rules (or verified declarative IR), unified main + prompt enumeration, precomputed public consequences, zero-leakage unit test.
-2. **Pick the Mainline by Compute × Horizon × Opponent Type (M1–M2)**:
-   - *CPU-only / pure-browser*: Rust bounded lookahead + GBDT residual value & tiny-MLP counterfactual ranker.
-   - *1 GPU + verified human replays*: Whole-game-split BC / 2-level proposer -> KL-anchored same-seed CRN-GRPO/PPO + CTDE.
-   - *1 GPU + zero replays + short/mid horizon (<=150 steps)*: Zero-alloc Rust/C++ engine + lossless Atomic Entity-Table -> **Stage-1 MCTS bootstrap -> Stage-2 search-free batched PPO** (`50k–250k+ games/hr`, whole-command single PPO clip, pure terminal residuals) + orthogonal root-only afterstate judge & incremental running-sum rollout net (only stay in pure IS-MCTS + Playout Cap if branching is modest `<=150` and deal variance is low).
-   - *Workstation/Multi-GPU + long horizon (400+ steps) or 8P meta*: Async Segmented PPO + Dual-Chain GAE / Reality-Calibrated Opponent Libraries + CTDE.
-3. **Establish Powered Paired Duplicate-Deal Evaluation (M1)**: Never evaluate card games on 100–200 unpaired shuffles; size paired duplicate-seed benchmarks via `scripts/eval_power.py`.
-4. **Diagnose Before Scaling (M3)**: Profile throughput first, inspect per-phase intake & macro entropy, and run the **Value-Headroom Diagnostic** before upgrading from MLP to Entity-Set Transformer.
-5. **Break Post-Plateau Churn (M4)**: Use **same-architecture ensemble distillation** (smooth multi-checkpoint teacher on on-policy states) rather than distilling sparse noisy search re-picks.
-6. **Add Targeted Inference-Time Lookahead Where Latency Allows (M4)**: Even strong greedy card policies make within-turn play-ordering mistakes (~70%+ of search re-picks in tactical card turns are ordering swaps). Adding selective PIMC / IS-MCTS at critical turns (or 2-turn lookahead + distilled `FastOppNet` in Euros) delivers reliable final-mile gains.
+1. **Lock Engine Fidelity & Unified Candidates (M0)**: Authoritative headless rules (or verified declarative IR), canonical symmetry sorting, factored command grammar (or dynamic candidate list for `T4B`), zero-leakage unit test.
+2. **Pick ONE Clean Mainline by Compute × Scale (M1–M2)**:
+   - *CPU-only / pure-browser*: Rust bounded lookahead + offline GBDT / tiny-MLP.
+   - *1 GPU / MPS + heavy Euro (`50–300` cards, `<=150` steps)*: Lossless Atomic Entity-Table + raw skip -> **MCTS bootstrap -> Search-Free Batched PPO** (`50k–250k+ games/hr`, whole-command clip, pure terminal residuals) + offline-cached counterfactual PG + root-only afterstate judge + incremental running-sum rollout net. *(Hold `<5,000` human replays out as OOD benchmark; skip `PrivCritic` & aux-head soups!)*
+   - *Workstation/Multi-GPU + massive pool (`250–10,000+` cards, `400+` steps or 8P meta)*: Entity-Set Transformer + Async Segmented PPO + Dual-Chain GAE / Reality-Calibrated Opponent Libraries + CTDE `PrivCritic`.
+3. **Establish Powered Paired Duplicate-Deal Evaluation (M1)**: Size paired duplicate-seed benchmarks via `scripts/eval_power.py` with Wilson Score 95% CI.
+4. **Diagnose Throughput & Signal Purity Before Widening (M3)**: Profile games/hr, audit `log-audit`, and verify within-decision ranking before touching capacity.
+5. **Deploy Fast Inference Matched to Latency Physics (M4)**: Incremental running-sum multi-style rollout net + progressive racing (`deals 1->32`, expected mean) for heavy Euros; selective critical-turn PIMC (or `<50 ms` greedy) + optional same-architecture ensemble distillation strictly for noisy late-stage `T4B` PPO churn.

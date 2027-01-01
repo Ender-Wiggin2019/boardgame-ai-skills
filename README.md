@@ -59,6 +59,16 @@ Verified superhuman board-game AIs rarely win by throwing maximum parameter coun
 | **Heavy Multi-Entity 3–4P Euros** (`50–300` entities, delayed scoring) | **`1.5M–4M` per role** (4 orthogonal nets) | **Compact `1–2L` Atomic Entity-Table Transformer** + raw `asinh` skip (main policy & root-only judge) + **NNUE-Style Incremental Running-Sum Multi-Style Rollout Mixer** (NO attention in rollouts!). | **1 consumer GPU / 32–64 GB MPS**, **4–7 days** | Monolithic 8M nets, search-locked ExIt, TD self-grading, plan-pushing priors, CVaR, argmax copying |
 | **Massive-Content TCGs / Deck-Builders / 8P Auto-Battlers** (`250–10,000+` cards) | **`5M–40M`** | **Deep `6–8L` Entity-Set Transformer + Dynamic Candidate Scorer** + Async Segmented PPO + CTDE / Reality-Calibrated Libraries. | **T3 Workstation / T4 Cluster**, **1–3 weeks** | Per-card imperative code, unsegmented async PPO staleness, insular 8P self-play |
 
+### Cut from Modern Practice (What NOT to Build by Default)
+
+To prevent teams from wasting weeks on historical baggage that fails to pay off in modern board-game AI, this suite explicitly **cuts or strictly scopes** eight tempting patterns:
+- **Small-dataset human SL + KL anchors (`<5,000` games)**: Keep them as an untouched OOD benchmark; train cleanly from zero self-play (only use SL when zero-GPU or `>=5,000–10,000+` clean expert games exist).
+- **2-Level BC Action Proposers + 35/65 CRN-GRPO hybrids**: Replaced by **Factored Command Grammars** + **Search-Free Batched PPO** (`50k–250k+ games/hr`).
+- **Default CTDE `PrivCritic` & multi-head auxiliary soups**: Unnecessary on 40–150-step numeric-VP Euros (reserve `PrivCritic` for extreme 400–1,000-step `T4B`/Mahjong; aux heads for binary-outcome Go / sparse AZ).
+- **Zero-init "network surgery" & Ensemble Distillation by default**: When modern CPU NNUE or GPU search-free PPO trains cleanly in 3–7 days, retrain clean instead of patching legacy weights (reserve strictly for multi-week `T4B`).
+- **Flat-MLP-first-then-rewrite in M3**: Stay on NNUE/MLP forever on compact boards (`<=300` inputs); start directly on a lossless Atomic Entity Table on Day 1 for heavy multi-entity Euros.
+- **Proven negative-ROI myths**: Archetype plan-pushing priors, CVaR/worst-quartile rollout selection, supervised rollout-`argmax` copying, TD self-grading in delayed-scoring Euros, purging older replay shards ("Pure Elite Data Trap"), saturating `arctan` utilities, global MAE worship, and uncached multi-pass rollout regeneration.
+
 ---
 
 ## Coverage Across the Complexity Spectrum

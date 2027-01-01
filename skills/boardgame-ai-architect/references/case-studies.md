@@ -91,50 +91,35 @@ Use these **7 abstracted, end-to-end worked cases** both as a **learning curricu
 
 ---
 
-## Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)
+## Case 4: 4P Heavy Economic Euro — Unified Zero-Data & Replay Blueprint (Route 3)
 
-- **Archetype Profile**: 4-player heavy modern strategy Eurogame (`T4A`): shared economic map/network (`graph`) or multi-step prompt engine (`hybrid`), 50–250 unique cards/buildings (`medium`), private hands (`heavy_hidden`), `large` branching (up to 10k–100k+ raw command combinations), `long` delayed-scoring horizon (~120–250 decisions), single consumer GPU (`T2`, 8–12 GB VRAM / unified memory), `weeks` budget, deployed on CPU/WASM server workers.
-- **Core Architectural Insight (Why Monolithic GNN + Search-Locked MCTS Underperforms)**:
-  - In heavy economic Euros, dependencies are **globally cross-category** (a single board slot depends simultaneously on a distant link, a global resource market box, a merchant bonus, a player's cash, and the turn clock)—NOT restricted to local 2-hop graph neighborhoods.
-  - Representing the game as a **lossless Atomic Entity Table + raw `asinh` linear skip** (1 row per individual slot, edge, market cell, player, card, objective, and clock row; **zero handcrafted strategic features**) + **1–2 layers of global Self-Attention (`d=64–128`, ~1.5–3M params)** achieves **~25× higher sample efficiency** than compressed grids/city nodes + 800-dim flat vectors, while emitting a **complete factored command in one pass** (dynamic re-masking after payments, **whole-command single PPO clip**).
-  - Crucially, **split responsibilities across 4 orthogonal specialized components** rather than cramming everything into one monolithic 8M network:
-    1. **Intuition Policy + Residual Terminal Value Net** scaled via **massive search-free batched On-Policy PPO** (`50k–250k+ games/hr`, 100% pure terminal ground truth, rules-settled exact points, non-saturating/mildly convex payoff utility, 50/50 frozen multi-objective league);
-    2. **Common-Deal Counterfactual Policy-Gradient Refinement** (refines root priors from same-deal rollout advantages without supervised copying of noisy rollout `argmax`, which fails repeatedly because before-states explain only ~1–2% of candidate variance);
-    3. **Root-Only Within-Decision Afterstate Relative Judge + Legal-Follow-Up Correction** (trained strictly with within-decision mean centering + pairwise Smooth-L1 over engine-enumerated legal next actions, offline-cached across epochs, **never** invoked inside deep OOD rollouts);
-    4. **Incremental Running-Sum ("NNUE-Style") Multi-Style Rollout Net** (diff-updated input/part accumulators + sister-branch cloning + tiny channel mixer hosting 4–5 rival styles in one trunk) powering **Two-Speed Progressive Multi-World Racing** (`deals 1->32`, mid-horizon steps 4–8, within-turn action pairing).
-
-### Sub-Case 4A: Zero Human Replays (`--replays none`) -> `ROUTE_3_ENTITY_PPO_RL` (`T4A-ENTITY-DECOUPLED-RL`)
-- **Tempting Wrong Ask**: *"Let's compress board slots into city GNN nodes + 800-dim flat features, push high-scoring archetype plans with Plan-routing priors, use CVaR/worst-quartile rollout selection, stay inside slow MCTS for all RL with 50/50 TD targets, and run one 8M monolith on every leaf of a 4-world CPU tree!"*
-- **Architect's Pushback**: **NO.** Compressing atomic slots throws away entity identity; pushing winning archetype plans confuses *effect* with *cause* and severely degrades play; CVaR/worst-quartile selection underperforms expected mean; 50/50 TD self-grading stalls value ranking; staying inside slow MCTS starves RL throughput by 100×–500×; and running an 8M monolith on 4-world CPU leaves is simultaneously **2–3× slower AND weaker** than a decoupled incremental running-sum multi-style racer over 32 deals.
+- **Archetype Profile**: 4-player heavy modern strategy Eurogame (`T4A`): shared economic map/network (`graph`) or multi-step prompt engine (`hybrid`), 50–250 unique cards/buildings (`medium`), private hands (`heavy_hidden`), `large` branching (10k–100k+ raw command combinations), `long` delayed-scoring horizon (~120–250 decisions), single consumer GPU or unified-memory MPS (`T2`), `days–weeks` budget, deployed on CPU/WASM server workers.
+- **Core Architectural Insight (One Unified Stack — Zero Legacy Forking)**:
+  - Whether you have **0 replays** or **hundreds of noisy human replays**, commit to the **exact same clean stack (`T4A-ENTITY-DECOUPLED-RL`)**! Do **not** waste weeks building a small-replay SL scraper + 2-level BC proposer + 35/65 CRN-GRPO hybrid + KL anchor + CTDE `PrivCritic` + 6 auxiliary heads—keep `<5,000` human games strictly as an **untouched external OOD benchmark** (only if `>=5,000+` verified expert games already exist, run a brief optional Stage-0 SL warm-start and drop the KL anchor immediately once RL passes SL).
+  - Represent the game as a **lossless Atomic Entity Table + raw `asinh` linear skip** (1 row per slot, edge, market cell, player, card, objective, and clock; **zero handcrafted strategic features**) + **`1–2` layers of global Self-Attention (`d=64–128`, ~1.5–3M params)** + **One-Shot Factored Commands (whole-command single PPO clip)**.
+  - Split responsibilities cleanly across **4 orthogonal single-purpose roles** instead of one 8M monolith:
+    1. **Intuition Policy + Residual Terminal Value Net** scaled via **massive search-free batched On-Policy PPO** (`50k–250k+ games/hr`, 100% pure terminal residuals over rules-settled points, non-saturating/mildly convex payoff utility, 50/50 mirror + frozen multi-objective league);
+    2. **Offline-Cached Common-Deal Counterfactual Policy-Gradient Refinement** (refines root priors from same-deal rollout advantages—never supervised copying of noisy rollout `argmax`!);
+    3. **Root-Only Within-Decision Afterstate Relative Judge + Legal-Follow-Up Correction** (within-decision centered MSE + pairwise Smooth-L1 over engine-enumerated legal next actions, offline-cached across epochs, **never** invoked inside deep OOD rollouts);
+    4. **Incremental Running-Sum ("NNUE-Style") Multi-Style Rollout Net** (diff-updated input/part accumulators + sister-branch cloning + tiny channel mixer hosting 4–5 rival styles in one trunk) powering **Two-Speed Progressive Multi-World Racing** (`deals 1->32`, expected **mean**, mid-horizon steps 4–8, within-turn action pairing).
+- **Tempting Wrong Ask (Push Back Explicitly!)**:
+  > *"Let's scrape 400 human games, build a 2-level BC proposer + CRN-GRPO + CTDE PrivCritic + 6 aux heads + city GNN + archetype plan priors + CVaR rollout selection, and run an 8M monolith on 4-world CPU MCTS!"*
+  - **Architect's Pushback**: **NO.** Small-replay SL + KL anchors, 2-level proposers, CRN-GRPO blends, `PrivCritic`, and aux-head soups are unnecessary complexity traps on 40–150-step numeric-VP Euros; pushing winning archetype plans confuses *effect* with *cause* and loses points; CVaR underperforms expected mean; TD self-grading stalls ranking; slow MCTS starves RL by 100×–500×; and an 8M monolith on 4-world CPU leaves is simultaneously **2–3× slower AND weaker** than an incremental running-sum racer over 32 deals.
 - **Reproducible CLI Command**:
   ```bash
   python3 ./scripts/recommend_stack.py \
-    --name "4P Economic Network Euro (Zero Data)" --players 4 --info heavy_hidden --stochasticity moderate \
+    --name "4P Economic Network Euro" --players 4 --info heavy_hidden --stochasticity moderate \
     --branching large --horizon long --content medium --topology graph \
     --target-strength expert_competitive --time-budget weeks --compute-tier T2_CONSUMER_GPU_OR_MPS \
     --replays none --engine headless_script
   ```
-- **Committed Day-1 (`P0`)**:
-  1. Authoritative script oracle -> **byte-identical zero-allocation Rust/C++ engine** (>100k micro-steps/s) + **fixed binary state ABI** (`~1 KB` viewer-safe struct, zero JSON in hot loop).
-  2. **Lossless Atomic Entity-Table Transformer** (1 row per atomic slot/link/market/player + objective & clock rows, `d=64–128`, 1–2L Self-Attention, ~1.5–3M params) + **One-Shot Factored Command Head** (rule-masked, no heuristic pre-truncation) + **Afterstate Scoring**.
-  3. **Stage 1 Bootstrap**: Zero-start MCTS self-play using **100% pure terminal outcomes** + rules-exact deterministic score offload (zero TD self-grading!), verified by a **100-game overfit capacity check** and **same-state counterfactual ranking check** before scaling.
+- **Committed Day-1 (`P0`) Blueprint**:
+  1. Authoritative script oracle -> **byte-identical zero-allocation Rust/C++ engine** (`~1–2 KB` fixed struct, >100k–400k steps/s, zero JSON).
+  2. **Lossless Atomic Entity-Table + raw `asinh` skip** (zero handcrafted strategic features, `d=64–128`, `1–2L` Self-Attention, ~1.5–3M params) + **One-Shot Factored Command Head** (dynamic re-masking after payments, **whole-command single PPO clip**).
+  3. **Stage 1 Bootstrap**: Zero-start MCTS bootstrap (or brief SL warm-start ONLY if `>=5,000+` clean verified games already exist) with **100% pure terminal residual targets** (rules settle current board; zero TD self-grading!) + non-saturating/mildly convex payoff + `100`-game overfit check.
 - **Deferred (`P1` / `P2`)**:
-  - `P1 (M3)`: Drop tree search in RL -> run **512–1,024-table search-free On-Policy PPO** (whole-command single PPO clip, GAE `λ=0.95` for advantage only, pure terminal value targets, non-saturating/mildly convex payoff utility, KL-adaptive LR, 50/50 mirror + frozen multi-objective league + behavioral telemetry); then run **Common-Deal Counterfactual Policy-Gradient Refinement** (offline-cached rollouts—never supervised argmax copying!) and train a **Root-Only Within-Decision Afterstate Relative Judge + Legal-Follow-Up Correction** (never used inside deep OOD rollouts).
-  - `P2 (M4)`: Distill an **Incremental Running-Sum ("NNUE-Style") Multi-Style Rollout Net** (diff-updated input/part accumulators, sister-branch cloning, channel mixer, 4–5 rival styles in one trunk) and deploy **Two-Speed Progressive Multi-World Racing** (`deals 1->32`, tightening prune gaps, mid-horizon main-net checkpoints at steps 4–8, within-turn multi-action pairing).
-
-### Sub-Case 4B: Hundreds–Thousands of Verified Human Replays -> `ROUTE_3_ENTITY_PPO_RL` (`T4A-GRAPH-HYBRID-RL` or `T4A-PROPOSER-CRN-PPO`)
-- **Tempting Wrong Ask**: *"Let's lock RL forever to a >50% human-data batch anchor and slow 400-game/hr MCTS-ExIt with a split discard head and heavy 8M full-network CPU leaves!"*
-- **Architect's Pushback**: **NO.** Verified human replays are a massive **Stage-1 cold-start accelerator**, NOT a permanent ceiling. Staying trapped in slow search-in-the-loop ExIt with heavy SL anchors caps playing strength near human play, and splitting main actions from discard/payment sub-prompts leaks gradient signal.
-- **Reproducible CLI Command**:
-  ```bash
-  python3 ./scripts/recommend_stack.py \
-    --name "4P Economic Network Euro (With Replays)" --players 4 --info heavy_hidden --stochasticity moderate \
-    --branching large --horizon long --content medium --topology graph \
-    --target-strength expert_competitive --time-budget weeks --compute-tier T2_CONSUMER_GPU_OR_MPS \
-    --replays small_hundreds --replay-verified --engine headless_compiled
-  ```
-- **Committed Day-1 (`P0`)**: Undo-filtered, whole-game/seed-group-split SL cold-start on an **Atomic Entity-Table Transformer** (with one-shot factored command head, OR 2-Level Hierarchical Proposer when prompts are variable-length) + strict zero-privileged-input policy boundary test + **Same-Seed CRN-GRPO / High-Throughput Search-Free PPO** with decaying KL anchor (annealed once RL surpasses human ceiling) and **100% pure terminal targets**.
-- **Deferred (`P1` / `P2`)**: Training-only CTDE `PrivCritic`, **lead/margin + table-mean (`M_mean`) anti-feeding objective conditioning**, multi-depth pairwise counterfactual value calibration, **50/50 mirror + frozen multi-objective league + behavioral telemetry**, and **Two-Speed Progressive Multi-World Racing** (`int16`/`int8` SIMD fast rollout net + selective mid-horizon big evaluator + streamed `fp16` binary WASM) in M4.
+  - `P1 (M3)`: Drop tree search in RL -> run **512–1,024-table search-free On-Policy PPO** (`GAE λ=0.95` for advantage only, KL-adaptive LR, 50/50 mirror + frozen multi-objective league + behavioral telemetry); generate **one offline-cached counterfactual rollout corpus** to train **Common-Deal Counterfactual Policy Gradient** and **Root-Only Within-Decision Afterstate Judge + Legal-Follow-Up Correction**.
+  - `P2 (M4)`: Distill **Incremental Running-Sum ("NNUE-Style") Multi-Style Rollout Net** (diff-updated accumulators, sister-branch cloning, channel mixer, 4–5 rival styles in one trunk) and deploy **Two-Speed Progressive Multi-World Racing** (`deals 1->32`, expected mean, mid-horizon main-net checkpoints at steps 4–8, within-turn action pairing, streamed `fp16` WASM).
 
 ---
 

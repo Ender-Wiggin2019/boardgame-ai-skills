@@ -107,49 +107,20 @@ RECIPE_DOCTRINE: Dict[str, Dict[str, str]] = {
     "T4A-ENTITY-DECOUPLED-RL": {
         "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
         "opinionated_rationale": (
-            "On 4P heavy economic Euros without replays, a lossless Atomic Entity Table + raw linear skip "
-            "(zero handcrafted strategic features, 1-2L Attention) + One-Shot Factored Commands (whole-command "
-            "single PPO clip) paired with Orthogonal 4-Role Decoupling — search-free batched PPO on pure "
-            "terminal residuals & non-saturating/convex payoff (50k-250k+ games/hr), common-deal counterfactual "
-            "policy-gradient refinement, root-only within-decision afterstate judge + legal-menu correction, and "
-            "an incremental running-sum multi-style rollout net — multiplies both training throughput and CPU strength."
+            "On 4P heavy multi-entity Euros (with zero replays OR human replays), a lossless Atomic Entity Table + "
+            "raw linear skip (zero handcrafted strategic features, 1-2L Attention) + One-Shot Factored Commands "
+            "(whole-command single PPO clip) paired with Orthogonal 4-Role Decoupling — search-free batched PPO on "
+            "pure terminal residuals & non-saturating/convex payoff (50k-250k+ games/hr), offline-cached common-deal "
+            "counterfactual PG, root-only within-decision afterstate judge + legal-menu correction, and an "
+            "incremental running-sum multi-style rollout net — multiplies both training throughput and CPU strength."
         ),
         "pushback_against_common_mistake": (
-            "Push back against monolithic 8M multi-head nets, city-level GNN + 800-dim feature bloat, TD self-grading, "
-            "pushing winning archetype plans (confusing effect with cause), CVaR/worst-quartile rollout selection, "
-            "supervised rollout-argmax copying, saturating arctan utilities, and heavy-leaf 4-world CPU MCTS."
+            "Push back against small-replay SL+KL anchors (<5,000 games), 2-level BC proposers + 35/65 CRN-GRPO "
+            "hybrids, default CTDE PrivCritics or aux-head soups, monolithic 8M nets, city-level GNNs + 800-dim "
+            "features, TD self-grading, archetype plan-pushing priors, CVaR rollout selection, argmax copying, "
+            "saturating arctan utilities, and heavy-leaf 4-world CPU MCTS."
         ),
-        "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
-    },
-    "T4A-PROPOSER-CRN-PPO": {
-        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
-        "opinionated_rationale": (
-            "When verified human replays already exist on a huge-prompt Eurogame, a whole-game-split "
-            "2-Level Action Proposer + Atomic Entity-Table / Same-Seed CRN-GRPO/PPO + decaying KL anchor "
-            "bypasses weeks of blind exploration while scaling cleanly past the human ceiling."
-        ),
-        "pushback_against_common_mistake": (
-            "Refuse unanchored RL from random weights when verified replays exist, refuse permanent heavy "
-            "SL anchors that cap RL at human play, and refuse splitting main actions (neural) from nested sub-prompts (heuristics)."
-        ),
-        "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
-    },
-    "T4A-GRAPH-HYBRID-RL": {
-        "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
-        "opinionated_rationale": (
-            "Verified replays on a multi-entity economic/network Euro accelerate Stage-1 cold start on a "
-            "lossless Atomic Entity-Table + raw linear skip Transformer with One-Shot Factored Commands, "
-            "before breaking past the human ceiling via Orthogonal 4-Role Decoupling: high-throughput search-free "
-            "PPO (whole-command clip, pure terminal residuals, non-saturating/convex payoff, 50/50 frozen league) "
-            "-> common-deal counterfactual policy gradient -> root-only within-decision afterstate judge + "
-            "legal-menu correction -> incremental running-sum multi-style rollout net at CPU/WASM inference."
-        ),
-        "pushback_against_common_mistake": (
-            "Refuse monolithic 8M multi-head nets, city-level GNN + 800-dim feature bloat, slow search-locked "
-            "ExIt with >50% human anchors or TD-blended values, archetype plan-pushing priors, CVaR/worst-quartile "
-            "selection, chasing global absolute MAE over within-decision ordering, and heavy-leaf 4-world CPU MCTS."
-        ),
-        "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)",
+        "worked_case_reference": "Case 4: 4P Heavy Economic Euro — Unified Zero-Data & Replay Blueprint (Route 3)",
     },
     "T2B-MASKABLE-PPO": {
         "canonical_route": "ROUTE_3_ENTITY_PPO_RL",
@@ -964,12 +935,12 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
         archetype_ref = "references/archetypes/heavy-euro-hybrid-rl.md"
         if compute == "T1_CPU_ONLY" or is_fast_goal:
             recipe_id = "T4A-CPU-LOOKAHEAD-GBDT"
-            recipe_section = "Recipe A: Zero-GPU / Pure-Browser Lookahead + Offline Supervised Micro-Models (T1 CPU)"
+            recipe_section = "Recipe 2 (Zero-GPU / Pure-Browser Fallback): Bounded Domain Lookahead + Offline GBDT / Tiny-MLP (T1 CPU)"
             primary = (
                 "Bounded Domain Lookahead (2-Turn / Continuation / Sampled-World Opponent Forecast) + "
                 "Offline GBDT Residual Value Forest & Tiny-MLP Counterfactual Action Ranker"
             )
-            ceiling = "Provision T2+ GPU to upgrade to Atomic Entity-Table Decoupled PPO + Orthogonal 4-Role Stack"
+            ceiling = "Provision T2+ GPU to upgrade to Unified Atomic Entity-Table Decoupled PPO + Orthogonal 4-Role Stack"
             cold_start = "Verified replays or self-play counterfactual exports -> deterministic CPU GBDT/NumPy fit (minutes)"
             model_family = "GBDT (HistGradientBoosting, <=500 trees, depth 4) + tiny 1-hidden-layer MLP (48-64 units, JSON)"
             search_strategy = "Bounded 2-turn + continuation + 1-ply opponent forecast inside Rust/WASM"
@@ -989,122 +960,74 @@ def recommend(profile: Dict[str, Any]) -> Dict[str, Any]:
             alternatives = [
                 {
                     "rank": 2,
-                    "methodology": "Proposer + Same-Seed CRN-GRPO / PPO (Recipe B1/B2)",
-                    "switch_if": "You provision a T2+ GPU and have hundreds+ verified replays.",
-                },
-                {
-                    "rank": 3,
-                    "methodology": "Pure Zero Multi-Seat IS-MCTS AlphaZero (Recipe C)",
-                    "switch_if": "You provision a T2+ GPU, have zero replays, and have 2-4 weeks wall-clock budget.",
+                    "methodology": "Unified Atomic Entity-Table Decoupled PPO + Orthogonal 4-Role Stack (Recipe 1)",
+                    "switch_if": "You provision a T2+ GPU / unified-memory MPS host and have 4-7 days.",
                 },
             ]
             rejected = [
                 {"methodology": "Deep RL / Neural Self-Play on CPU-only T4A", "why": "HARD VETO: Complex 100-300 card Eurogames cannot converge via deep RL without GPU throughput."},
             ]
-        elif replays in ("small_hundreds", "medium_thousands", "large_tens_of_thousands"):
-            if topology == "graph":
-                recipe_id = "T4A-GRAPH-HYBRID-RL"
-                recipe_section = "B2. Economic / Network Eurogames (With Replays): Atomic Entity-Table Cold Start -> Decoupled High-Throughput PPO"
-                primary = (
-                    "Atomic Entity-Table Transformer (1 Row per Slot/Edge/Market/Player, 1-2L Attention) + "
-                    "Verified-Replay SL Cold Start -> High-Throughput Search-Free CRN-GRPO/PPO (Pure Terminal + "
-                    "Margin Objective + 50/50 Multi-Objective Frozen League)"
-                )
-                ceiling = (
-                    "Atomic Entity-Table Evaluator + Distilled Int16 Fast Rollout Net + Two-Speed Progressive "
-                    "Multi-World Racing (Deals 1->32, Mid-Horizon Steps 4-8, Within-Turn Pairing, Diverse Opponent Pool)"
-                )
-                model_family = "Atomic Entity-Table Transformer (d=64-128, 1-2L Attention, ~1.5M-3M params) + One-Shot Factored Command Head"
-                search_strategy = "Search-free batched PPO during RL -> Two-Speed Progressive Multi-World Racing (int16 fast rollout + mid-horizon big eval) at test time"
-            else:
-                recipe_id = "T4A-PROPOSER-CRN-PPO"
-                recipe_section = "B1. Large-Branching Prompt Eurogames: Two-Stage Hierarchical Proposer + Same-Seed PPO"
-                primary = (
-                    "2-Level Hierarchical Action Proposer (BC Cold Start) + "
-                    "Same-Seed Group-Relative Hybrid PPO (35% CRN-GRPO + 65% GAE) + Decaying KL Anchor"
-                )
-                ceiling = "Atomic Entity-Table Transformer + Afterstate Scoring + Two-Speed Progressive Multi-World Racing"
-                model_family = "M2: 24-dim Proposer + 256-dim Entity Attention -> M3: Lossless Atomic Entity-Table Transformer (~1.5M-3M params)"
-                search_strategy = "Proposer top-K + full action-family coverage during RL -> Two-Speed Progressive Multi-World Racing in M4"
-            cold_start = "Verified whole-game/seed-group-split human SL cold start (undo-filtered; anneal KL anchor once RL beats human ceiling)"
-            param_budget = "1.5M-3M main net + tiny int16 rollout net (T2) / 3M-10M (T3)"
-            p0 = [
-                "Authoritative headless engine -> byte-identical zero-alloc Rust/C++ (~1-2 KB fixed struct, >100k-400k steps/s) + undo-filtered whole-game replay split",
-                "Lossless Atomic Entity-Table + raw asinh linear skip (zero handcrafted strategic features, 1-2L Attention) + One-Shot Factored Command (dynamic re-masking, whole-command single PPO clip) + zero-leakage probe",
-                "100% pure terminal value targets + rules-settled exact score offload (zero TD self-grading!) + non-saturating/mildly convex payoff utility + Fixed Calibrated Anchors",
-            ]
-            p1 = [
-                "Verify capacity with 100-game overfit check & within-decision relative ranking diagnostic (never chase global absolute MAE alone!)",
-                "Run 512-1,024-table search-free On-Policy PPO (GAE 0.95 for advantage only, KL-adaptive LR, 50/50 mirror + frozen multi-objective league + behavioral telemetry)",
-                "Offline-cached Common-Deal Counterfactual Policy Gradient (never supervised rollout-argmax copying!) + Root-Only Within-Decision Afterstate Judge + Legal-Follow-Up Menu Correction (never inside deep OOD rollouts!)",
-            ]
-            p2 = [
-                "Distill Incremental Running-Sum ('NNUE-Style') Multi-Style Rollout Net (diff-updated accumulators, sister-branch cloning, 4-5 rival styles in 1 trunk) + Two-Speed Progressive Multi-World Racing (deals 1->32, mid-horizon steps 4-8, within-turn pairing, streamed fp16 WASM)",
-            ]
-            alternatives = [
-                {
-                    "rank": 2,
-                    "methodology": "Pure Zero Two-Stage Decoupled Entity-Table RL (Recipe C)",
-                    "switch_if": "Human replays prove too small (<100 games), biased, or incompatible with updated rules.",
-                },
-                {
-                    "rank": 3,
-                    "methodology": "Zero-GPU Domain Lookahead + GBDT/Tiny-MLP (Recipe A)",
-                    "switch_if": "You need a working zero-server browser bot in days rather than weeks.",
-                },
-            ]
-            rejected = [
-                {"methodology": "Monolithic 8M multi-head net + city GNN + 800-dim handcrafted features + heavy-leaf 4-world CPU MCTS", "why": "Causes gradient conflict, adds silent feature bugs, and burns 2-3x more CPU while starving deal count (4 vs 32) and lookahead depth."},
-                {"methodology": "Archetype plan-pushing priors / Plan-routing heads or CVaR worst-quartile rollout selection", "why": "Winning plans are the result of favorable openings, not the cause (pushing them hurts strength); expected mean strictly beats CVaR/worst-quartile selection."},
-                {"methodology": "Supervised copying of noisy search/rollout argmax or plugging root afterstate judges into deep OOD rollouts", "why": "Before-states explain only ~1-2% of candidate variance (argmax copying loses points), and root judges suffer severe OOD drift at steps 4-8."},
-                {"methodology": "Staying in slow search-locked ExIt with TD-blended values, saturating arctan utilities, or >50% permanent human anchors", "why": "Starves RL throughput by 100x-500x, saturates elite score gradients, and caps strength near human play."},
-            ]
         else:
             recipe_id = "T4A-ENTITY-DECOUPLED-RL"
-            recipe_section = "Recipe C: Two-Stage Decoupled Self-Play (Atomic Entity Table + MCTS Bootstrap -> Search-Free Batched PPO + Two-Speed Racing)"
+            recipe_section = "Recipe 1 (Primary GPU/MPS Stack): Lossless Atomic Entity Table + Search-Free Batched PPO + Orthogonal 4-Role Stack"
             primary = (
-                "Atomic Entity-Table Transformer (1 Row per Slot/Edge/Market/Player, 1-2L Attention) + "
-                "One-Shot Factored Command & Afterstate Scoring + Two-Stage Decoupled RL (MCTS Bootstrap -> "
-                "Massive Search-Free Batched On-Policy PPO, Pure Terminal + Margin Objective + 50/50 Multi-Objective Frozen League)"
+                "Atomic Entity-Table + Raw Linear Skip (1-2L Attention, Zero Handcrafted Strategic Features) + "
+                "One-Shot Factored Command (Whole-Command PPO Clip) + Orthogonal 4-Role Decoupled RL "
+                "(Search-Free Batched PPO -> Offline-Cached Counterfactual PG -> Root-Only Afterstate Judge -> Incremental Running-Sum Rollout Net)"
             )
             ceiling = (
-                "Two-Speed Progressive Multi-World Racing at Test Time (Int16/Int8 SIMD Fast Rollout Net + "
-                "Selective Mid-Horizon Big Evaluator at Steps 4-8, Staged Deals 1->32, Within-Turn Action Pairing, Diverse Neural Rivals)"
+                "Two-Speed Progressive Multi-World Racing at Test Time (Incremental Running-Sum Multi-Style Rollout Net + "
+                "Root-Only Afterstate Judge + Mid-Horizon Main-Net Checkpoints at Steps 4-8, Deals 1->32, Expected Mean, Within-Turn Pairing)"
             )
-            cold_start = "Stage 1: Zero-start MCTS bootstrap with 100% pure terminal outcomes -> distill 4-5x faster policy for Stage-2 search-free PPO"
-            model_family = "Atomic Entity-Table Transformer (d=64-128, 1-2L Self-Attention, ~1.5M-3M params) + Distilled Tiny Int16 Rollout Policy"
-            search_strategy = "Stage 1: MCTS bootstrap -> Stage 2: Search-free 512-1,024-table batched PPO -> Inference: Two-Speed Progressive Multi-World Racing (deals 1->32)"
-            param_budget = "1.5M-3M main net + tiny int16 rollout net (fits 8 GB VRAM & 55 MB CPU WASM)"
+            if replays in ("medium_thousands", "large_tens_of_thousands"):
+                cold_start = (
+                    "Optional brief Stage-0 whole-game-split SL warm-start on >=5,000+ clean verified games "
+                    "(drop KL anchor immediately once RL beats SL) -> Search-Free Batched PPO"
+                )
+            else:
+                cold_start = (
+                    "Pure Zero Stage-1 MCTS bootstrap with 100% pure terminal residual targets -> "
+                    "drop tree search for Stage-2 Search-Free Batched PPO (skip noisy small-replay SL!)"
+                )
+                if replays == "small_hundreds":
+                    warnings.append(
+                        "Small human replay set (<5,000 games): do NOT spend weeks building an SL + 2-level proposer + "
+                        "KL-anchor pipeline. Hold these human games out as a zero-effort external OOD benchmark and start clean with pure zero self-play!"
+                    )
+            model_family = "Atomic Entity-Table + raw asinh skip (d=64-128, 1-2L Attention, ~1.5-3M) + Incremental Running-Sum Multi-Style MLP-Mixer (~2-4M)"
+            search_strategy = "Stage 1: Bootstrap -> Stage 2: Search-free 512-1,024-table batched PPO -> Inference: Two-Speed Progressive Multi-World Racing (deals 1->32, expected mean)"
+            param_budget = "1.5M-3M main/judge + 2M-4M incremental rollout net (fits 8 GB VRAM / 32-64 GB MPS & ~55 MB WASM)"
             p0 = [
-                "Authoritative oracle -> byte-identical zero-alloc Rust/C++ engine (~1-2 KB fixed struct, >100k-400k steps/s) + zero-JSON binary ABI",
+                "Authoritative oracle -> byte-identical zero-alloc Rust/C++ engine (~1-2 KB fixed struct, >100k-400k steps/s, zero JSON) + canonical symmetry sorting where applicable",
                 "Lossless Atomic Entity-Table + raw asinh linear skip (zero handcrafted strategic features, d=64-128, 1-2L Attention) + One-Shot Factored Command (dynamic re-masking, whole-command single PPO clip)",
-                "Stage 1 MCTS bootstrap (or direct warm-start) with 100% pure terminal value targets + rules-settled exact score offload + non-saturating/mildly convex payoff utility + 100-game overfit capacity test",
+                "Stage 1 bootstrap with 100% pure terminal residual value targets (rules settle board; zero TD self-grading, zero PrivCritic/aux-head soup!) + non-saturating/mildly convex payoff + 100-game overfit check",
             ]
             p1 = [
                 "Drop tree search in RL -> run 512-1,024-table search-free On-Policy PPO (50k-250k+ games/hr; GAE 0.95 for advantage only, KL-adaptive LR, 50/50 mirror + frozen multi-objective league + behavioral telemetry)",
-                "Generate an offline-cached counterfactual rollout corpus ONCE -> run Common-Deal Counterfactual Policy-Gradient Refinement (never supervised argmax copying!)",
-                "Train Root-Only Within-Decision Centered Afterstate Judge -> freeze judge & add Legal-Follow-Up Menu Cross-Attention Correction (pairwise Smooth-L1; never invoke inside deep OOD rollouts!)",
+                "Generate an offline-cached counterfactual rollout corpus ONCE -> run Common-Deal Counterfactual Policy-Gradient Refinement (never supervised rollout-argmax copying!)",
+                "Train Root-Only Within-Decision Centered Afterstate Judge -> freeze judge & add Legal-Follow-Up Action-Table Cross-Attention Correction (pairwise Smooth-L1; never invoke inside deep OOD rollouts!)",
             ]
             p2 = [
-                "Distill Incremental Running-Sum ('NNUE-Style') Multi-Style Rollout Net (diff-updated accumulators, sister-branch cloning, channel mixer, 4-5 rival styles in 1 trunk) + Two-Speed Progressive Multi-World Racing (deals 1->32, mid-horizon main-net checkpoints at steps 4-8, within-turn action pairing, streamed fp16 WASM)",
+                "Distill Incremental Running-Sum ('NNUE-Style') Multi-Style Rollout Net (diff-updated accumulators, sister-branch cloning, channel mixer, 4-5 rival styles in 1 trunk) + Two-Speed Progressive Multi-World Racing (deals 1->32, expected mean, mid-horizon main-net checkpoints at steps 4-8, within-turn action pairing, streamed fp16 WASM)",
             ]
             alternatives = [
                 {
                     "rank": 2,
-                    "methodology": "Pure Multi-Seat IS-MCTS + Playout Cap Randomization (25% full / 75% fast value-only)",
-                    "switch_if": "Branching is modest (<=150), deal variance is low, and GPU MCTS already sustains hundreds of games/min without hitting throughput starvation.",
+                    "methodology": "Domain Lookahead + Offline GBDT/Tiny-MLP (Recipe 2)",
+                    "switch_if": "Time budget is <2 days or GPU is unavailable.",
                 },
                 {
                     "rank": 3,
-                    "methodology": "Domain Lookahead + Offline GBDT/Tiny-MLP (Recipe A)",
-                    "switch_if": "Time budget is <1 week or GPU is unavailable.",
+                    "methodology": "Pure Multi-Seat IS-MCTS + Playout Cap Randomization",
+                    "switch_if": "Branching is tiny (<=100), deal variance is very low, and GPU MCTS already sustains hundreds of games/min without stalling.",
                 },
             ]
             rejected = [
-                {"methodology": "Monolithic 8M multi-head net, city-level GNNs + 800-dim handcrafted features, or widening/deepening before lossless atomic tables", "why": "Loses ~25x sample efficiency, adds silent feature bugs, and hurts both training throughput and CPU inference latency."},
+                {"methodology": "Small-replay SL+KL anchors (<5,000 games), 2-level BC proposers + 35/65 CRN-GRPO hybrids, default CTDE PrivCritic, or multi-head auxiliary soups", "why": "Unnecessary complexity traps on 40-150-step numeric-VP Euros; lossless Factored Commands + pure terminal batched PPO solve the root problem cleanly without human-data or multi-head drag."},
+                {"methodology": "Monolithic 8M multi-head net, city-level GNNs + 800-dim handcrafted features, or deep 6-8L Transformers", "why": "Loses ~25x sample efficiency, adds silent feature bugs, and hurts both training throughput and CPU inference latency."},
                 {"methodology": "TD/search-bootstrapped value targets, saturating arctan utilities, or optimizing global absolute MAE over within-decision ordering", "why": "Freezes same-state move discrimination, kills elite score-ceiling gradients, and wastes capacity on cross-game baseline noise."},
                 {"methodology": "Pushing winning archetype plans (plan-routing priors) or CVaR/worst-quartile rollout selection", "why": "Plans are the result of favorable openings, not the cause (forcing them hurts strength); expected mean strictly beats CVaR/worst-quartile."},
-                {"methodology": "Supervised copying of noisy rollout argmax, plugging root afterstate judges into deep OOD rollouts, or regenerating rollouts online across 10 epochs", "why": "Argmax copying loses strength, root judges drift OOD at steps 4-8, and uncached online regeneration wastes 10x-40x compute."},
+                {"methodology": "Supervised copying of noisy rollout argmax, plugging root afterstate judges into deep OOD rollouts, or regenerating rollouts online across epochs", "why": "Argmax copying loses strength, root judges drift OOD at steps 4-8, and uncached online regeneration wastes 10x-40x compute."},
             ]
 
     # ---------------- T4B ----------------

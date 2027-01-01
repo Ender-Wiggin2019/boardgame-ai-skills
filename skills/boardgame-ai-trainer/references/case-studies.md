@@ -76,17 +76,15 @@ This companion casebook walks through **M0 -> M4 execution, real-world failure m
 
 ---
 
-## Case 4: 4P Heavy Economic Euro — Zero Replays vs Verified Replays (Route 2 / Route 3)
+## Case 4: 4P Heavy Economic Euro — Unified Zero-Data & Replay Blueprint (Route 3)
 
-- **Applies to**: `T4A-ENTITY-DECOUPLED-RL`, `T4A-PROPOSER-CRN-PPO`, `T4A-GRAPH-HYBRID-RL`
-- **Core Thesis**: In 4-player heavy economic Eurogames, **lossless atomic entity-table representation**, **decoupled high-throughput search-free RL**, **pure-terminal value discrimination**, and **two-speed progressive multi-world inference racing** beat compressed city-level GNNs + search-locked ExIt + heavy-leaf 4-world CPU MCTS on *both* playing strength and CPU latency.
+- **Applies to**: `T4A-ENTITY-DECOUPLED-RL`
+- **Core Thesis**: In 4-player heavy economic Eurogames, **one unified stack** (lossless atomic entity-table + raw linear skip, decoupled search-free PPO, offline-cached counterfactual PG, root-only within-decision afterstate judge, and an incremental running-sum multi-style rollout net) crushes small-replay SL+KL anchors, 2-level proposers + CRN-GRPO hybrids, city-GNN monoliths, and heavy-leaf 4-world CPU MCTS on *both* strength and speed.
 
 ### M0 -> M2 Baseline Execution (`P0` Only)
 - **Engine & Binary ABI (M0)**: Authoritative script oracle -> **byte-identical zero-allocation Rust/C++ engine** (`~1–2 KB` fixed struct, >100k–400k steps/s, zero JSON parsing in hot path).
-- **Lossless Atomic Entity Table + Raw Skip (M2)**: Feed raw integer facts via `asinh(x)` (**zero handcrafted strategic features**), 1 row per atomic slot/edge/market/card/player + **objective** and **remaining-actions** rows (`d=64–128`, **1–2L Self-Attention** + direct raw linear skip, ~1.5–3M params) + **One-Shot Factored Command Head** (dynamic re-masking after payments, **whole-command single PPO clip**).
-- **Stage-1 Bootstrap**:
-  - *Zero-Replay Branch (`T4A-ENTITY-DECOUPLED-RL`)*: Zero-start MCTS bootstrap with **100% pure terminal residual targets** (rules settle current board, network predicts uncertain residual; zero TD self-grading!) + **non-saturating/mildly convex payoff utility**.
-  - *Verified-Replay Branch (`T4A-GRAPH-HYBRID-RL` / `T4A-PROPOSER-CRN-PPO`)*: Undo-filtered, whole-game/seed-group-split SL (or 2-Level Hierarchical Proposer) cold start -> Same-Seed CRN-GRPO / Search-Free PPO with decaying KL anchor (annealed once RL surpasses human play).
+- **Lossless Atomic Entity Table + Raw Skip (M2)**: Feed raw integer facts via `asinh(x)` (**zero handcrafted strategic features**), 1 row per atomic slot/edge/market/card/player + **objective** and **remaining-actions** rows (`d=64–128`, **1–2L Self-Attention** + direct raw linear skip, ~1.5–3M params) + **One-Shot Factored Command Head** (dynamic re-masking after payments, **whole-command single PPO clip**). Skip `PrivCritic` and multi-head auxiliary soups!
+- **Stage-1 Bootstrap**: Zero-start MCTS bootstrap with **100% pure terminal residual targets** (rules settle current board, network predicts uncertain residual; zero TD self-grading!) + **non-saturating/mildly convex payoff utility**. *(Keep `<5,000` human games strictly as an untouched OOD benchmark; only if `>=5,000+` clean verified expert games exist, run a brief optional Stage-0 SL warm-start and drop the KL anchor once RL beats SL.)*
 
 ### Real Failure Modes, Diagnostics & Breakthroughs (`M3` -> `M4` Pivots)
 | Observed Failure / Plateau | Diagnostic Signal | Verified Fix & Typical Gain |

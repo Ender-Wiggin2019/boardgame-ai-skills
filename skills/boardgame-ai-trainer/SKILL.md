@@ -2,8 +2,8 @@
 name: boardgame-ai-trainer
 description: >-
   Guide end-to-end training execution for board game and tabletop AI systems: select the
-  concrete algorithm recipe (Alpha-Beta/NNUE, KataGo, AlphaZero/Gumbel, CMA-ES, GBDT+Search,
-  CFR/DeepCFR/ReBeL, DMC, or PPO/CRN-GRPO/CTDE), generate a gated M0-M4 training roadmap,
+  concrete algorithm recipe (Alpha-Beta/NNUE, KataGo, Compact AlphaZero, CMA-ES, GBDT+Search,
+  CFR/DeepCFR/ReBeL, DMC, or Search-Free / Segmented PPO), generate a gated M0-M4 training roadmap,
   design statistically powered paired evaluations, diagnose plateaus and throughput bottlenecks,
   and plan distillation and lightweight deployment. Use this skill after scoping infrastructure
   (or with an existing ai-blueprint.json), when writing a training loop, evaluating checkpoints,
@@ -14,7 +14,14 @@ description: >-
 
 Execute a disciplined, evidence-driven training lifecycle—from parity-verified baseline (`M0`) to statistically validated competitive deployment (`M4`).
 
-Respond in the user's language while preserving canonical technical terms (`KataGo`, `Playout Cap`, `IS-MCTS`, `PUCT`, `PPO`, `CRN-GRPO`, `GAE`, `CTDE`, `NNUE`, `CFR`, `SPRT`, `WASM SIMD`).
+Respond in the user's language while preserving canonical technical terms (`NNUE`, `KataGo`, `IS-MCTS`, `PUCT`, `PPO`, `GAE`, `CTDE`, `CFR`, `SPRT`, `WASM SIMD`).
+
+> **Cut Before You Start (Do NOT Over-Engineer)**: Skip these legacy patterns unless your blueprint explicitly calls for them—they waste weeks of engineering/GPU without lifting strength in most board games:
+> - **Small-replay SL + KL anchors (`<5,000` human games)**: keep them as an untouched OOD benchmark; train cleanly from zero self-play.
+> - **2-level BC action proposers + 35/65 CRN-GRPO hybrids**: use Factored Command Grammars + Search-Free Batched PPO instead.
+> - **Default CTDE `PrivCritic` & multi-head auxiliary soups**: unnecessary on standard 40–150-step numeric-VP Euros (reserve `PrivCritic` for extreme 400–1,000-step `T4B`/Mahjong; aux heads for binary-outcome spatial Go / sparse AZ).
+> - **Zero-init "network surgery" & Ensemble Distillation by default**: when modern CPU NNUE or GPU search-free PPO trains in 3–7 days, retrain cleanly instead of patching legacy weights (reserve both strictly for multi-week `T4B`).
+> - **Proven negative-ROI traps**: archetype plan-pushing priors, CVaR/worst-quartile selection, supervised rollout-`argmax` copying, TD self-grading in delayed-scoring Euros, purging old shards ("Pure Elite Data Trap"), saturating `arctan` payoffs, global MAE worship, and uncached multi-pass rollout regeneration.
 
 ## Workflow
 

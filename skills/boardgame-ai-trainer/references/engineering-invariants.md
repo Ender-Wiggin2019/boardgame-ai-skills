@@ -20,8 +20,11 @@ Progress plotted per-iteration naturally shows diminishing returns. Slow engines
 In multi-entity board and Eurogames, a **lossless Atomic Entity Table** (1 row per individual slot, edge/link, market cell, card, player, objective, and clock row) + **1–2 layers of compact global Self-Attention (`d=64–128`)** fused with a **direct `asinh(x)` raw linear skip** (`~1.5M–3M` params) reliably outperforms compressed city-level GNNs + 800-dim hand-engineered dense vectors and bloated 8M+ monolithic trunks—often with **1/3 the parameters and ~20×–25× higher sample efficiency**.
 - **Rule**: Keep inputs lossless at atomic entity granularity and resist stacking derived strategic ratios, redundant era/round indicators, or static graph adjacency biases (which bloat bug surface for ~0 empirical gain). Run a **100-game overfit capacity test** (`<0.5%` error) before ever widening or deepening a network.
 
-## 5. Make Every Live Extension Output-Preserving
-When adding new observation channels, candidate features, or wider layers to an existing model, **zero-initialize the newly added input weights (or residual output projections)** so the extended network starts with the exact same policy/value outputs as its parent. This lets you iterate dozens of times without throwing away weeks of training. Always create a fresh optimizer state when modifying architecture.
+## 5. Do Not Over-Build What Fast Throughput Already Solves
+Many famous multi-component add-ons were survival tactics for slow pipelines or specific genres and waste weeks when applied by default:
+- **Skip small-replay SL + KL anchors (`<5,000` human games)**: keep small human replay sets as an untouched OOD benchmark and start clean with zero self-play.
+- **Skip CTDE `PrivCritic` & multi-head auxiliary soups on standard 40–150-step numeric-VP Euros**: exact rules-settled points + 4-seat terminal scores + 512–1,024-table batched PPO already train cleanly with a single viewer-safe value head. (Reserve `PrivCritic` for extreme 400–1,000-step `T4B`/Mahjong runs; aux heads for binary-outcome Go / sparse AZ.)
+- **Skip zero-init "network surgery" unless running multi-week `T4B` live-patch games**: when modern CPU NNUE or GPU search-free PPO trains cleanly in 3–7 days, retraining from scratch on a clean lossless schema is faster and bug-free.
 
 ## 6. Reward Shaping, Cause-vs-Effect & Non-Saturating Payoffs
 Hand-crafted intermediate rewards, archetype plan-pushing priors, and bounded saturating utilities quietly cap or degrade strong play:

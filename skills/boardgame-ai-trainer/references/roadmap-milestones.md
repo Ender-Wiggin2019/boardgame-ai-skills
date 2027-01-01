@@ -46,7 +46,7 @@ Never jump straight into multi-week neural training. Progress through five gated
 **Objective**: Stand up the simplest end-to-end learning loop at maximum hardware utilization, with resumable operations.
 
 **Core Work**:
-- **Start clean on architecture**: small residual MLP, lightweight 2-level proposer, GBDT, or a compact **lossless Atomic Entity Table + raw linear skip** (`1–2L` Attention, `~1.5M–3M`, zero handcrafted strategic features) for multi-entity Euros—avoid giant 10M+ monolithic multi-head Transformers while features and action encodings are still churning.
+- **Match Day-1 architecture directly to game scale (`selection-matrix.md §1B`)**: `<30 KB` NNUE for compact 2P tactical games; `~500K` norm-free MLP for compact 3–4P public Euros; **lossless Atomic Entity Table + raw `asinh` skip** (`1–2L`, `~1.5–3M`, zero handcrafted strategic features) directly on Day 1 for heavy multi-entity Euros—do not write throwaway 800-dim flat MLP encoders only to rewrite them in M3, and skip unnecessary `PrivCritic`, aux-head soups, and small-replay SL pipelines (`<5,000` human games).
 - **Enable GPU batched inference from Day 1** (for neural routes) and measure GPU utilization + decisions/sec.
 - Add core anti-overfitting & stability mechanisms from Day 1:
   - MCTS/AZ routes: **Playout Cap Randomization** (e.g., 25% full sims policy+value, 75% fast sims value-only), no slow promotion gate (always train on latest network + mix ~25–30% historical checkpoints).
@@ -69,10 +69,9 @@ Never jump straight into multi-week neural training. Progress through five gated
 **Core Work**:
 - **Step 3A — Speed First**: If CPU simulation/encoding limits throughput, port hot loops to compiled Rust/C++ (verified byte-identical against M0 oracle) before concluding training has plateaued.
 - **Step 3B — Representation Diagnosis**: When improvement slows despite sufficient wall-clock iterations, run a **Value-Headroom Diagnostic** (rollout ground truth vs network value $R^2$, and frozen-backbone head-only retraining).
-- **Step 3C — Architecture & Decoupled Stage Upgrade (Only When Diagnosed)**:
-  - Upgrade flat MLP -> **Lossless Atomic Entity-Table Transformer** (with raw `asinh` linear skip, zero handcrafted strategic features) or **KataGo ResNet + Global Pooling** matching the game's natural topology (avoid city-compressed GNNs + bloated flat feature stacks).
-  - For heavy imperfect-information Euros, **decouple responsibilities into orthogonal single-purpose stages** rather than cramming everything into one monolithic network: (1) search-free batched PPO (whole-command single clip, pure terminal residuals, non-saturating/mildly convex payoff), (2) offline-cached **Common-Deal Counterfactual Policy Gradient** (never supervised rollout-argmax copying!), and (3) **Root-Only Within-Decision Centered Afterstate Judge + Legal-Follow-Up Menu Correction** (never called inside deep OOD rollouts!).
-  - Use **output-preserving (zero-initialized) surgery** whenever adding new features or widening layers on an active checkpoint, and enforce a **Complexity Budget**: delete any feature, plan-pushing prior, CVaR penalty, or heuristic patch that fails a powered paired CI.
+- **Step 3C — Decoupled Stage Upgrade & Complexity Pruning (Only When Diagnosed)**:
+  - For heavy imperfect-information Euros, **decouple responsibilities into orthogonal single-purpose stages** rather than cramming everything into one monolithic network: (1) search-free batched PPO (whole-command single clip, pure terminal residuals, non-saturating/mildly convex payoff), (2) offline-cached **Common-Deal Counterfactual Policy Gradient** (never supervised rollout-argmax copying!), and (3) **Root-Only Within-Decision Centered Afterstate Judge + Legal-Follow-Up Action-Table Correction** (never called inside deep OOD rollouts!).
+  - Enforce a **Complexity Budget (`<5k–10k LOC`)**: delete any feature, plan-pushing prior, CVaR penalty, or heuristic patch that fails a powered paired CI. When clean retraining takes 3–7 days, prefer clean retrains over Frankenstein zero-init surgery (reserve zero-init surgery strictly for multi-week `T4B` live-patch games).
 - **Step 3D — Multi-Agent / Meta Calibration**:
   - In 3+ player games, check for unintended cooperative feeding or "giving up" behavior; calibrate win-share + relative score-margin utility.
   - In meta-heavy/live games, close the loop with **reality-calibrated opponent libraries** or external holdout checks.
@@ -88,10 +87,9 @@ Never jump straight into multi-week neural training. Progress through five gated
 **Objective**: Extract final competitive strength without blowing up inference latency, and ship a verified, maintainable artifact.
 
 **Core Work**:
-- **Post-Plateau Strength Levers**:
-  - **Same-Architecture Ensemble Distillation**: Average multiple late-stage checkpoints on the student's own state distribution and distill into a single smooth network (reliably recovers 2–4+ pp after RL churn plateaus).
-  - **Incremental Running-Sum ("NNUE-Style") Multi-Style Rollout Net + Progressive Racing**: For heavy imperfect-info Euros on CPU/WASM, distill a diff-updated accumulator MLP-Mixer hosting 4–5 rival styles in one shared trunk (`<100 µs/eval`) and pair it with root-only afterstate judging, within-turn action pairing, and progressive multi-world racing (`deals 1->32`, expected mean—never CVaR!).
-  - **Selective Decision-Time Search**: Add bounded lookahead (PIMC / IS-MCTS / beam search) strictly at critical turns (endgame, boss fights, high-leverage rounds), or distill a microsecond `FastOppNet` if staying on multi-player MCTS.
+- **Post-Plateau Strength Levers (Match Strictly to Route)**:
+  - **Heavy Multi-Entity Euros (`Route 3`)**: Distill an **Incremental Running-Sum ("NNUE-Style") Multi-Style Rollout Net** (diff-updated accumulators, sister cloning, 4–5 rival styles in one trunk, `<100 µs/eval`) and pair it with root-only afterstate judging, within-turn action pairing, and progressive multi-world racing (`deals 1->32`, expected mean—never CVaR!).
+  - **Massive-Content `T4B` Only**: Optional **Same-Architecture Ensemble Distillation** (if late-stage PPO enters noisy churn) + **Selective Decision-Time Search** strictly at critical high-leverage turns. (Not needed on clean NNUE/AB or 4-role decoupled heavy Euros!)
 - **Deployment & Parity**:
   - Export weights to the target runtime (Rust/WASM SIMD for browser zero-server play, ONNX/TorchScript/int16 NNUE for native CPU, or quantized JSON for tiny models).
   - Verify numerical agreement against PyTorch/training runtime (`max abs diff < 1e-5` to `1e-6`) on golden state fixtures.

@@ -20,7 +20,7 @@ If you plan to use human replays for supervised pretraining (BC), action-propose
 4. **Cohort Tagging & Selection Bias**:
    - Tag every replay by source (`human_ranked`, `human_casual`, `vs_bot`, `daily_challenge`, `solo_automa`) and player count.
    - Do not mix incompatible player counts into a fixed-seat state encoder without explicit seat padding/masking or player-count conditioning.
-   - Recognize sample-size reality: ~100–200 human games are enough for a lightweight action proposer or coarse warm-start, **not** enough to train a deep end-to-end policy without heavy overfitting or distribution shift.
+   - **Small Replay Trap (`<5,000` games)**: Do **not** spend weeks building a replay scraper, undo filter, and KL-anchored SL cold-start pipeline when you only have 100–2,000 noisy human games on a fast compiled GPU simulator. Keep small human datasets as a zero-effort **untouched external OOD evaluation set**, and train cleanly from zero self-play! Only invest in SL pretraining when you have **zero GPU (`Route 5` offline GBDT)** or **>=5,000–10,000+ clean expert games** in ultra-sparse games (and drop the KL anchor once RL beats SL).
 5. **External Holdout Test Set**:
    - Reserve a clean, untouched set of real human game positions purely for **out-of-distribution evaluation**. Self-play models frequently grow overconfident on board states humans reach that self-play rarely visits.
 
@@ -49,10 +49,10 @@ Add a unit test that runs on every CI build and training batch:
 
 ---
 
-## 3. Asymmetric Critic (CTDE: Centralized Training, Decentralized Execution)
+## 3. Asymmetric Critic (CTDE): Strictly Opt-In, NOT a Default Requirement
 
-While the **policy** must remain strictly viewer-safe, the **training-time value network (Critic)** can legally read privileged hidden state (true draw order, opponent hands, upcoming decks) during RL training:
+While the **policy** must remain strictly viewer-safe, a training-time **Privileged Critic (`PrivCritic`)** can read hidden state during RL training—**but do NOT build one by default!**
 
-- **Benefit**: Drastically reduces variance in GAE / advantage estimation and speeds up credit assignment in high-hidden-info games.
-- **Rule**: Keep the privileged critic strictly in a separate training-only module (`PrivCritic`) that is **never exported** to inference/WASM bundles and **never queried** by test-time search.
-- **When to include a public value head too**: If you use MCTS / lookahead at test time, train a **public-view value head** alongside (or distilled from) the training critic so inference-time search remains 100% viewer-safe.
+- **Why skip it on standard 40–150-step Eurogames**: Maintaining a second privileged encoder + separate critic doubles code complexity and introduces silent leakage risk, yet standard 4P heavy Euros already reach superhuman strength cleanly using **rules-settled points + pure terminal residuals + 512–1,024-table search-free PPO** with a single viewer-safe value head.
+- **Only opt into CTDE `PrivCritic` when**: episode horizon reaches **400–1,000 steps (`T4B` deck-builders/TCGs)** or hidden draw variance is extreme (e.g., **Mahjong**) and advantage variance demonstrably stalls learning.
+- **Hard Guardrail if Used**: Keep `PrivCritic` strictly in a training-only module that is **never exported** to inference/WASM bundles and **never queried** by test-time search; assert bit-identical policy logits when privileged inputs are zeroed.
